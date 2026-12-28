@@ -74,10 +74,9 @@ function view(s){state=s;const l=shots(),last=l[l.length-1],done=last?.date==day
  guide();compare();years()}
 /* scanner */
 const add=s=>new Promise((y,n)=>{const e=document.createElement("script");e.src=s;e.onload=y;e.onerror=()=>n(Error("file "+s));document.head.append(e)});
-const unz=async k=>{const s=atob(SCAN[k]);SCAN[k]=0;const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())};
-let loading;const model=()=>loading=loading||(async()=>{await Promise.all(["vision.js","loader.js","wasm.js","face.js"].map(add));const w=await unz("wasm"),m=await unz("face"),f0=window.fetch;
- window.fetch=(u,o)=>String(u?.url||u).endsWith("scanner-core.wasm")?Promise.resolve(new Response(w,{headers:{"Content-Type":"application/wasm"}})):f0.call(window,u,o);
- try{lm=await VISION.FaceLandmarker.createFromOptions({wasmLoaderPath:"",wasmBinaryPath:"scanner-core.wasm"},{baseOptions:{modelAssetBuffer:m,delegate:"CPU"},runningMode:"IMAGE",numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true})}finally{window.fetch=f0}return lm})().catch(e=>{loading=null;throw e});
+const dati=async f=>{const r=await fetch(f);if(!r.ok)throw Error("file "+f);return new Uint8Array(await r.arrayBuffer())};
+let loading;const model=()=>loading=loading||(async()=>{const[m]=await Promise.all([dati("face_landmarker.task"),...["vision.js","loader.js"].map(add)]);
+ lm=await VISION.FaceLandmarker.createFromOptions({wasmLoaderPath:"",wasmBinaryPath:"vision_wasm_internal.wasm"},{baseOptions:{modelAssetBuffer:m,delegate:"CPU"},runningMode:"IMAGE",numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true});return lm})().catch(e=>{loading=null;throw e});
 function detect(src,w,h,max){const k=Math.min(1,max/Math.max(w,h)),c=document.createElement("canvas");c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext("2d").drawImage(src,0,0,c.width,c.height);const q=lm.detect(c),p=q.faceLandmarks[0],m=q.facialTransformationMatrixes[0]?.data;if(!p||!m)return null;
  const g=180/Math.PI,e={};for(const b of q.faceBlendshapes[0].categories)e[b.categoryName]=b.score;
  return{p:p.map(a=>({x:a.x*w,y:a.y*h})),yaw:Math.atan2(m[8],m[10])*g,pitch:Math.asin(Math.max(-1,Math.min(1,m[9])))*g,roll:Math.atan2(m[1],m[0])*g,smile:(e.mouthSmileLeft+e.mouthSmileRight)/2,open:e.jawOpen,shut:Math.max(e.eyeBlinkLeft,e.eyeBlinkRight)}}
