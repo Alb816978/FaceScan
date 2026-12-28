@@ -1,4 +1,4 @@
-# FaceID
+# FaceDay
 
 Una foto del viso al giorno, sempre nella stessa posa, nascosta fino alla fine del periodo che scegli (da 2 mesi a 1 anno). Poi escono tutte: recap veloce, confronto e barra per scorrere i giorni.
 
