@@ -1,4 +1,4 @@
-# FaceScan: La mia sagoma
+# FaceID
 
 Una foto del viso al giorno, sempre nella stessa posa, e il recap di tutto l'anno il 31 dicembre.
 
