@@ -52,6 +52,7 @@ async function spedisci(){const S=self.sagoma,y=S?.dovuto();if(manda||!y||S.anno
  manda=0;scrivi("amici",pulito());lista()}
 async function guarda(a){msg();try{const y=a.recap.anno,l=a.io=="a"?"b":"a",date=await apriT(a.k,a.recap.meta,l+"|"+y);
  await self.sagoma.recap(String(y),{nome:a.nome,l:date.map((date,n)=>({date:String(date),n})),pic:async d=>{try{const o=new Uint8Array(await(await api("amici/"+a.id+"/foto/"+y+"/"+d.n,{},a.t)).arrayBuffer());return await createImageBitmap(new Blob([await apri(a.k,o,l+"|"+y+"|"+d.n)],{type:"image/jpeg"}))}catch(e){return null}}})}catch(e){msg("Non riesco ad aprire il recap. Riprova tra poco.")}}
+self.amiciDaCopia=(l,n)=>{if(!Array.isArray(l))return;const ok=l.filter(a=>a&&/^[\w-]{22}$/.test(a.id)&&/^[\w-]{43}$/.test(a.k)&&/^[\w-]{32}$/.test(a.t)&&/^[ab]$/.test(a.io)&&!amici.some(x=>x.id==a.id)).map(a=>({id:a.id,k:a.k,t:a.t,io:a.io,nome:a.nome?String(a.nome).slice(0,40):undefined}));if(typeof n=="string"&&n&&!leggi("nome","")){scrivi("nome",n.slice(0,40));$("nome").value=n.slice(0,40)}if(ok.length){amici.push(...ok);salva();aggiorna()}};
 $("nome").value=leggi("nome","");lista();document.addEventListener("sagoma",()=>spedisci());aggiorna();
 const daLink=()=>{if(location.hash.startsWith("#amico=")){const h=location.hash;history.replaceState(null,"",location.pathname);mostraInvito(h)}};addEventListener("hashchange",daLink);daLink();
 }
