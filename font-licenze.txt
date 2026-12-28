@@ -1,0 +1,3 @@
+Font inclusi in FaceDay (dai pacchetti @fontsource)
+Playfair Display, Pacifico, Caveat, Bebas Neue, Press Start 2P, Bangers: SIL Open Font License 1.1, https://openfontlicense.org
+Special Elite: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
