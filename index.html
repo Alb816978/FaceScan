@@ -81,15 +81,17 @@ const conta=k=>document.dispatchEvent(new CustomEvent("conta",{detail:k}));
 const day=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const nice=d=>new Date(d+"T12:00").toLocaleDateString("it-IT",{day:"numeric",month:"short",year:"numeric"});
 const shots=()=>docs.filter(d=>d.kind=="foto"&&d.mode==mode).sort((a,b)=>a.date<b.date?-1:1),url=d=>self.photoURL?.(d.asset)??"/_blob/"+encodeURIComponent(d.asset);
+/* prima si scatta, poi si sceglie quanto dura: la foto in attesa entra nel periodo scelto */
+const daScegliere=()=>cambio||(!attivo()&&shots().some(d=>!finito(diChi(d))));
 /* periodi: le foto si vedono solo quando il loro periodo e' finito */
 const periodi=()=>docs.filter(d=>d.kind=="periodo").sort((a,b)=>a.fine<b.fine?-1:1),attivo=()=>periodi().find(p=>p.fine>day()),diChi=d=>periodi().find(p=>d.date<p.fine),finito=p=>!!p&&p.fine<=day(),viste=()=>shots().filter(d=>finito(diChi(d))),chiaveP=p=>p.fine.replace(/-/g,"");
 const traMesi=(s,n)=>{const[y,m,d]=s.split("-").map(Number),u=new Date(y,m-1+n+1,0),g=Math.min(d,u.getDate());return u.getFullYear()+"-"+String(u.getMonth()+1).padStart(2,"0")+"-"+String(g).padStart(2,"0")},giorni=(a,b)=>Math.round((new Date(b+"T12:00")-new Date(a+"T12:00"))/864e5);
 const durata=n=>n==12?"1 anno":n+" mesi";let cambio=false;
-for(let n=2;n<=12;n++)$("mesi").add(new Option(durata(n),n));$("mesi").value=12;
+for(let n=2;n<=12;n++)$("mesi").add(new Option(durata(n)+(n==3?" (consigliato)":""),n));$("mesi").value=3;
 const perq=()=>$("perq").textContent="Fino al "+nice(traMesi(day(),+$("mesi").value))+" le foto restano nascoste, tranne quelle che sblocchi con i premi. Quel giorno escono tutte insieme. Puoi cambiare idea solo oggi.";$("mesi").onchange=perq;
 $("peri").onclick=async()=>{if(!col)return;const b=$("peri"),o=day(),n=+$("mesi").value,id="periodo-"+o,v={kind:"periodo",inizio:o,mesi:n,fine:traMesi(o,n)};b.disabled=true;err();try{const nuovo=!docs.some(q=>q.id==id);await col.doc(id).set(v);put({id,...v});if(nuovo){conta("s");conta("m"+n)}cambio=false;view("idle")}catch(e){err("Non sono riuscito a salvare la durata. Riprova.")}b.disabled=false};
-$("perc").onclick=()=>{cambio=true;$("mesi").value=attivo()?.mesi||12;view("idle")};$("perno").onclick=()=>{cambio=false;view("idle")};
-function periodo(){const p=attivo(),i=state=="idle",scegli=i&&(!p||cambio),l=shots().filter(d=>!finito(diChi(d)));$("per").hidden=!scegli;$("perno").hidden=!cambio||!p;$("peri").textContent=p?"Salva durata":"Inizia";if(scegli){perq();$("idle").hidden=true}
+$("perc").onclick=()=>{cambio=true;$("mesi").value=attivo()?.mesi||3;view("idle")};$("perno").onclick=()=>{cambio=false;view("idle")};
+function periodo(){const p=attivo(),i=state=="idle",scegli=i&&daScegliere(),l=shots().filter(d=>!finito(diChi(d)));$("per").hidden=!scegli;$("perno").hidden=!cambio||!p;$("peri").textContent=p?"Salva durata":"Inizia";if(scegli){perq();$("idle").hidden=true}
  $("attesa").hidden=!i||!p||scegli;$("cambia").hidden=!i||scegli||p?.inizio!=day();$("nassec").hidden=!i||!l.length;
  if(p){const t=giorni(p.inizio,p.fine),r=giorni(day(),p.fine);$("abar").firstChild.style.width=Math.max(1,(t-r)/t*100)+"%";$("atxt").textContent=(l.length==1?"1 foto nascosta. ":l.length+" foto nascoste. ")+(r==1?"Manca 1 giorno":"Mancano "+r+" giorni")+": le vedi il "+nice(p.fine)+"."}
  const v=$("nasg").value;$("nasg").replaceChildren(...l.slice().reverse().map(d=>new Option(nice(d.date),d.id)));if(l.some(d=>d.id==v))$("nasg").value=v;$("nasd").textContent="Elimina questo giorno";$("nasd").dataset.ok=""}
@@ -102,9 +104,9 @@ function draws(c,solid){const x=c.getContext("2d"),p=new Path2D(HINT[0]),q=new P
 function guide(){if(state=="load")clear($("line"));else draws($("line"),state=="review"||(state=="idle"&&$("lastimg").hidden))}
 function view(s){state=s;document.body.dataset.s=s;const l=shots(),last=l[l.length-1],done=last?.date==day(),P=attivo(),lv=P?null:viste().pop();
  $("idle").hidden=s!="idle";$("live").hidden=s!="live";$("rev").hidden=s!="review";$("vid").hidden=s!="live";$("shot").hidden=true;
- $("lastimg").hidden=!(s=="idle"&&lv);if(lv&&s=="idle")$("lastimg").src=url(lv);else $("lastimg").removeAttribute("src");$("open").textContent=done?"Rifai la foto di oggi":"Scatta la foto di oggi";
+ $("lastimg").hidden=!(s=="idle"&&lv);if(lv&&s=="idle")$("lastimg").src=url(lv);else $("lastimg").removeAttribute("src");$("open").textContent=done?"Rifai la foto di oggi":P||last?"Scatta la foto di oggi":"Scatta la prima foto";
  $("line").classList.toggle("mir",s=="live"&&facing=="user");$("num").textContent="";tip("");
- if(s=="idle"){$("ttl").textContent=!last?"Scatta la prima foto":done?"Foto di oggi fatta":"Manca la foto di oggi";$("txt").textContent=done?"Torna domani. Se la rifai, sostituisce quella di oggi.":"Metti il viso dentro la sagoma: quando sei centrato e nella posa giusta, scatta da solo.";if(!P||cambio){$("ttl").textContent=cambio?"Cambia la durata":viste().length?"Scegli il prossimo periodo":"Scegli il tuo periodo";$("txt").textContent="Fai una foto al giorno, da 2 mesi a 1 anno. Le foto restano nascoste: ne sblocchi qualcuna con i premi e alla fine escono tutte."}}
+ if(s=="idle"){$("ttl").textContent=!last?"Scatta la prima foto":done?"Foto di oggi fatta":"Manca la foto di oggi";$("txt").textContent=done?"Torna domani. Se la rifai, sostituisce quella di oggi.":"Metti il viso dentro la sagoma: quando sei centrato e nella posa giusta, scatta da solo.";if(daScegliere()){$("ttl").textContent=cambio?"Cambia la durata":done?"Fatta! Per quanto continui?":"Per quanto continui?";$("txt").textContent="Una foto al giorno, da 2 mesi a 1 anno. Le foto restano nascoste: ne sblocchi qualcuna con i premi e alla fine escono tutte."}else if(!P&&lv){$("ttl").textContent="Ricominci?";$("txt").textContent="Scatta la prima foto del prossimo periodo, poi scegli quanto dura."}}
  if(s=="live"){$("stage").scrollIntoView({block:"start"});$("ttl").textContent="Entra nella sagoma";$("snap").textContent="Scatta tra 5 secondi";$("txt").textContent=last?"Segui le indicazioni in basso: la posa deve essere uguale alla prima foto.":"Guarda dritto, con gli occhi sugli occhi della sagoma. Questa posa varrà per tutte le foto."}
  if(s=="review"){$("ttl").textContent="Foto fatta";$("txt").textContent="Posa giusta e occhi al loro posto. La salvo senza mostrartela."}
  guide();periodo();premi();compare();years();if(s=="idle")document.dispatchEvent(new Event("sagoma"))}
