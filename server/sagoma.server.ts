@@ -24,7 +24,16 @@ const enc = new TextEncoder();
 const ATTIVAZIONE = "GG0jtc7TNHF8iCAQSCZZIVtGj4rIUHfSHEvBGsWpDm8";
 const SESSIONE = 30 * GIORNO;
 /** v visite, p persone, n nuove, f foto, s periodi, r premi, d7/d14/d30 chi torna. */
-const DAL_TELEFONO = ["v", "p", "n", "f", "s", "r", "d7", "d14", "d30"];
+const DAL_TELEFONO = [
+  ...["v", "p", "n", "f", "s", "r", "d1", "d3", "d7", "d14", "d30"],
+  // tipo di dispositivo, app installata, traguardi (periodo iniziato, 1, 3, 7, 30, 100 foto)
+  ...["ti", "ta", "tc", "app", "k0", "k1", "k3", "k7", "k30", "k100"],
+  // fotocamera aperta o bloccata, foto rifatte o eliminate, recap visti, video e copie salvati
+  ...["o", "z", "re", "x", "w", "vs", "cs"],
+  // inviti creati e aperti, recap mandati, promemoria, messaggi
+  ...["i", "ai", "rm", "ps", "mc"],
+  ...Array.from({ length: 11 }, (_, i) => "m" + (i + 2)),
+];
 const oggiRoma = (t = Date.now()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(t);
 const giornoPrima = (g: string, n: number) =>
@@ -128,6 +137,14 @@ export class Rooms extends DurableObject<Env> {
     const g = oggiRoma();
     const riga = (await s.get<Numeri>("g:" + g)) ?? {};
     const tot = (await s.get<Numeri>("tot")) ?? {};
+    // Visite e foto anche per ora del giorno (ora italiana).
+    const ora = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Rome",
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(Date.now());
+    if (d.v) d["hv" + ora] = d.v;
+    if (d.f) d["hf" + ora] = d.f;
     for (const [k, v] of Object.entries(d)) {
       riga[k] = (riga[k] ?? 0) + v;
       tot[k] = Math.max(0, (tot[k] ?? 0) + v);
@@ -225,19 +242,27 @@ export class Rooms extends DurableObject<Env> {
     if (cosa !== "numeri") return no(404, "niente");
     const righe = (await s.list<Numeri>({ prefix: "g:" })) as Map<string, Numeri>;
     const oggi = oggiRoma();
-    const giorni = Array.from({ length: 30 }, (_, i) => {
-      const g = giornoPrima(oggi, 29 - i);
+    const giorni = Array.from({ length: 90 }, (_, i) => {
+      const g = giornoPrima(oggi, 89 - i);
       return { g, ...righe.get("g:" + g) };
     });
     // Persone nuove arrivate da almeno 7, 14, 30 giorni: servono per la percentuale di chi torna.
     const base: Numeri = {};
-    for (const n of [7, 14, 30]) {
+    for (const n of [1, 3, 7, 14, 30]) {
       const fino = "g:" + giornoPrima(oggi, n);
       base[n] = 0;
       for (const [k, r] of righe) if (k <= fino) base[n] += r.n ?? 0;
     }
     const dal = [...righe.keys()][0]?.slice(2) ?? null;
-    return json({ giorni, tot: (await s.get<Numeri>("tot")) ?? {}, base, dal });
+    // I record guardano tutta la storia, non solo gli ultimi 90 giorni.
+    const migliore = (k: string) => {
+      let m: { g: string; n: number } | null = null;
+      for (const [g, r] of righe) if ((r[k] ?? 0) > (m?.n ?? 0)) m = { g: g.slice(2), n: r[k] };
+      return m;
+    };
+    const record = { v: migliore("v"), p: migliore("p"), f: migliore("f") };
+    const conFoto = [...righe.values()].filter((r) => r.f > 0).length;
+    return json({ record, conFoto, quanti: righe.size, giorni, tot: (await s.get<Numeri>("tot")) ?? {}, base, dal });
   }
 
   /* ---- chiavi del sito per le notifiche: create una volta, restano qui ---- */
