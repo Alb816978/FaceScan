@@ -192,7 +192,7 @@ export class Rooms extends DurableObject<Env> {
       if (cosa === "attiva") {
         if (!testo(d.codice, 100) || (await sha(d.codice)) !== ATTIVAZIONE) return no(403, "codice");
         if ((await s.get("attivato")) === ATTIVAZIONE) return no(403, "codice");
-        if (d.password.length < 9) return no(400, "corta");
+        if (d.password.length < 8) return no(400, "corta");
         await s.put("attivato", ATTIVAZIONE);
         const sale = b64(crypto.getRandomValues(new Uint8Array(16)));
         await s.put("accesso", { sale, hash: await this.impasta(d.password, sale) });
