@@ -1,0 +1,41 @@
+name: Pubblica FaceDay
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: pubblica
+jobs:
+  pubblica:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - id: chiave
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then echo "ok=si" >> "$GITHUB_OUTPUT"; else echo "Manca il segreto CLOUDFLARE_API_TOKEN: non pubblico."; fi
+      - if: steps.chiave.outputs.ok
+        uses: actions/checkout@v4
+      - if: steps.chiave.outputs.ok
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Trova l'account
+        if: steps.chiave.outputs.ok
+        run: |
+          curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts > /tmp/a.json
+          jq '{success, errori: .errors, quanti: (.result // [] | length)}' /tmp/a.json
+          ID=$(jq -er '.result[0].id' /tmp/a.json)
+          echo "::add-mask::$ID"
+          echo "CLOUDFLARE_ACCOUNT_ID=$ID" >> "$GITHUB_ENV"
+      - name: Server (chat, amici, notifiche)
+        if: steps.chiave.outputs.ok
+        run: npx --yes wrangler@4.177.0 deploy -c server/wrangler.toml
+      - name: Sito
+        if: steps.chiave.outputs.ok
+        run: |
+          ./prepara.sh
+          npx --yes wrangler@4.177.0 pages project create faceday --production-branch main || echo "Il progetto esiste gia'."
+          npx --yes wrangler@4.177.0 pages deploy --project-name faceday --branch main
