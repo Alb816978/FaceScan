@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><title>La mia sagoma</title>
+<meta name="description" content="Una foto del viso al giorno, sempre nella stessa posa. Gratis, senza account: le foto restano sul tuo telefono.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icona-192.png"><link rel="apple-touch-icon" href="icona-192.png"><meta name="theme-color" content="#47101f"><meta name="apple-mobile-web-app-title" content="La mia sagoma">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--bg:#47101f;--deep:#2c0812;--ink:#ffeae3;--mut:#e9b5ac;--line:#8a4150;--hi:#8fd8ff}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1120px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) max(16px,3vw) calc(56px + env(safe-area-inset-bottom))}
+h1,h2{font-stretch:118%;font-weight:750;line-height:1.05;margin:0;letter-spacing:-.01em}h1{font-size:32px}h2{font-size:28px;margin-bottom:14px}
+p{margin:0 0 12px;max-width:62ch}.m{color:var(--mut)}
+header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:16px}
+button,select,.file{font:inherit;font-weight:650;min-height:48px;padding:10px 18px;border-radius:8px;border:1.5px solid var(--line);background:none;color:var(--ink);cursor:pointer}
+select{background:var(--deep);width:100%}.main{background:var(--ink);color:var(--deep);border-color:var(--ink)}button:disabled{opacity:.45;cursor:default}
+:focus-visible,input:focus-visible+.file{outline:3px solid var(--hi);outline-offset:2px}
+.top,.cmp{display:grid;gap:20px}
+.stage{position:relative;aspect-ratio:3/4;background:var(--deep);border-radius:12px;overflow:hidden;width:min(100%,64vh);margin:auto}
+.stage>*{position:absolute;inset:0;width:100%;height:100%}video{object-fit:cover}.mir{transform:scaleX(-1)}
+#num{display:grid;place-items:center;font-size:150px;font-weight:800;text-shadow:0 2px 24px #000a;pointer-events:none}
+#tip{inset:auto 0 0;height:auto;background:#2c0812e0;padding:12px 16px;text-align:center;font-weight:650;font-size:18px;margin:0;max-width:none}#tip.ok{background:var(--hi);color:var(--deep)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}.vh{position:absolute;opacity:0;width:1px;height:1px}
+#err{color:var(--hi);font-weight:650}#err:empty{display:none}
+ul{margin:0;padding-left:20px}li{margin:6px 0}
+section{margin-top:48px}#installa{background:var(--ink);color:var(--deep);border-radius:12px;padding:16px;margin-bottom:18px}#installa p{margin:4px 0 0}#installa .main{background:var(--deep);color:var(--ink);margin-top:12px}a{color:var(--hi)}a.file{display:inline-block;text-decoration:none;color:var(--ink)}
+#cb{clip-path:inset(0 0 0 var(--c,50%))}#cmp img{object-fit:cover}#bar{left:var(--c,50%);width:3px;margin-left:-1px;background:var(--hi);pointer-events:none}
+input[type=range]{width:100%;height:44px;accent-color:var(--hi);cursor:pointer}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two label{font-size:14px;color:var(--mut)}
+#strip{display:flex;gap:10px;overflow-x:auto;padding:4px 4px 12px}#strip button{flex:none;width:92px;padding:0;border-radius:8px;overflow:hidden;min-height:0;font-size:14px}#strip img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;background:var(--deep)}#strip span{display:block;padding:5px}#strip [aria-pressed=true]{border-color:var(--hi)}
+dialog{border:0;padding:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;background:var(--deep);color:var(--ink)}dialog[open]{display:grid;place-items:center}
+.film{position:relative;aspect-ratio:3/4;width:min(100vw,75vh)}#rc{width:100%;height:100%;display:block}#rd{position:absolute;inset:auto 0 0;padding:14px;text-align:center;font-size:30px;font-weight:750;font-stretch:118%;background:#2c0812b0}#rp{height:5px;background:var(--hi);width:0}
+@media(min-width:680px){.top,.cmp{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center}h1{font-size:40px}}
+</style></head><body><main>
+<header><h1>La mia sagoma</h1></header>
+<div id="installa" hidden><b>Prima di iniziare, mettila nella schermata Home</b><p id="ios">Apri questa pagina in Safari, premi Condividi e poi “Aggiungi alla schermata Home”. Usala sempre da lì: le foto fatte in Safari non passano all'app, e Safari può cancellarle.</p><p id="altri">Si apre come un'app e funziona senza internet. Se non vedi il pulsante, cerca “Aggiungi a schermata Home” o “Installa” nel menu del browser.</p><button class="main" id="metti" hidden>Installa</button></div>
+<div class="top"><div class="stage" id="stage"><video id="vid" playsinline muted hidden></video><canvas id="shot" width="900" height="1200" hidden></canvas><img id="lastimg" alt="La tua ultima foto" hidden><canvas id="line" width="900" height="1200" aria-hidden="true"></canvas><div id="num" aria-live="assertive"></div><p id="tip" role="status"></p></div>
+<div><h2 id="ttl">Carico le tue foto…</h2><p id="txt" class="m"></p><p id="err" role="alert"></p>
+<div class="row" id="idle" hidden><button class="main" id="open">Apri fotocamera</button><input class="vh" type="file" accept="image/*" id="file"><label class="file" for="file">Usa una foto</label></div>
+<div class="row" id="live" hidden><button class="main" id="snap"></button><button id="flip">Gira fotocamera</button><button id="stop">Chiudi</button></div>
+<div class="row" id="rev" hidden><button class="main" id="save">Salva foto</button><button id="redo">Rifai</button></div>
+<ul class="m"><li>Tieni il telefono all'altezza degli occhi, sempre alla stessa distanza.</li><li>Viso rilassato: bocca chiusa, occhi aperti, niente sorriso.</li><li>Stessa luce e capelli lontani dal viso.</li></ul></div></div>
+<section id="cmpsec" hidden><h2 id="days"></h2><div class="cmp"><div class="stage" id="cmp"><img id="ca" alt="Foto prima"><img id="cb" alt="Foto dopo"><canvas id="cl" width="900" height="1200" aria-hidden="true"></canvas><div id="bar"></div></div>
+<div><div class="two"><label>Prima<select id="sa"></select></label><label>Dopo<select id="sb"></select></label></div>
+<label for="rng" class="vh">Sposta il confine tra prima e dopo</label><input type="range" id="rng" min="0" max="100" value="50">
+<div class="row"><button class="main" id="play">Guarda tutti i giorni</button><button id="lines" aria-pressed="true">Nascondi sagoma</button><button id="del">Elimina foto “Dopo”</button></div><p class="m">In tutte le foto gli occhi sono nello stesso punto, così vedi solo quello che cambia.</p></div></div>
+<div id="strip"></div></section>
+<section id="recsec" hidden><h2>Il recap dell'anno</h2><p class="m">Tutte le foto dell'anno, una dopo l'altra e veloci. Il 31 dicembre parte da solo dopo la foto del giorno.</p><div class="row" id="years"></div></section>
+<section><h2>Promemoria alle 15:30</h2><p class="m">Aggiunge al calendario del telefono un avviso ogni giorno alle 15:30. Per toglierlo, elimina l'evento dal calendario.</p><div class="row"><a class="file" id="cal" href="promemoria.ics">Aggiungi al calendario</a></div></section>
+<section><h2>Le foto restano tue</h2><p class="m">Tutto avviene sul telefono: niente account, niente pubblicità, nessuna foto inviata. Non c'è una copia altrove: se elimini l'app o i dati del browser, perdi le foto. <a href="privacy.html">Privacy</a></p></section>
+</main>
+<dialog id="rec" aria-label="Recap dell'anno"><div><div class="film"><canvas id="rc" width="900" height="1200"></canvas><div id="rd"></div></div><div id="rp"></div><div class="row" style="justify-content:center"><button class="main" id="ragain">Rivedi</button><button id="rclose">Chiudi</button></div></div></dialog>
+<script src="archivio.js"></script><script src="web.js"></script>
+<script>{
+const $=i=>document.getElementById(i),W=900,H=1200,use=n=>window.claude?.use?window.claude.use(n):Promise.resolve(null);
+const EXPR=.45,EYES=[33,263],AT=[[275,500],[625,500]],
+HINT=["M450 170C285 170 182 310 182 500C182 700 290 955 450 955C610 955 718 700 718 500C718 310 615 170 450 170z","M275 500q55-42 115 0q-60 36-115 0zM510 500q60-42 115 0q-55 36-115 0zM258 425q65-38 140-8M502 417q75-30 140 8M450 490v140M405 665q45 30 90 0M360 780q90-45 180 0q-90 70-180 0z"];
+let mode="faccia",docs=[],col=null,assets=null,state="load",stream=null,facing="user",lm=null,busy=0,timer=0,out=null,showL=true,playing=0,run=0,auto=false,ac;
+const day=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const nice=d=>new Date(d+"T12:00").toLocaleDateString("it-IT",{day:"numeric",month:"short",year:"numeric"});
+const shots=()=>docs.filter(d=>d.kind=="foto"&&d.mode==mode).sort((a,b)=>a.date<b.date?-1:1),url=d=>self.photoURL?.(d.asset)??"/_blob/"+encodeURIComponent(d.asset);
+const beep=(f=880,t=.12)=>{try{ac=ac||new AudioContext();ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.25;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+t)}catch(e){}};
+const err=t=>$("err").textContent=t||"",tip=(t,ok)=>{$("tip").textContent=t;$("tip").hidden=!t;$("tip").className=ok?"ok":""};
+const clear=c=>c.getContext("2d").clearRect(0,0,W,H);
+/* sagoma generica, uguale per tutti */
+function draws(c,solid){const x=c.getContext("2d"),p=new Path2D(HINT[0]),q=new Path2D(HINT[1]);clear(c);if(solid){x.fillStyle="#6d2334";x.fill(p)}x.lineCap="round";x.strokeStyle="#2c0812aa";x.lineWidth=11;x.stroke(p);x.lineWidth=7;x.stroke(q);x.strokeStyle="#8fd8ff";x.lineWidth=5;x.stroke(p);x.lineWidth=3;x.stroke(q)}
+function guide(){if(state=="load")clear($("line"));else draws($("line"),state=="idle"&&!shots().length)}
+function view(s){state=s;const l=shots(),last=l[l.length-1],done=last?.date==day();
+ $("idle").hidden=s!="idle";$("live").hidden=s!="live";$("rev").hidden=s!="review";$("vid").hidden=s!="live";$("shot").hidden=s!="review";
+ $("lastimg").hidden=!(s=="idle"&&last);if(last&&s=="idle")$("lastimg").src=url(last);$("open").textContent=done?"Rifai la foto di oggi":"Scatta la foto di oggi";
+ $("line").classList.toggle("mir",s=="live"&&facing=="user");$("num").textContent="";tip("");
+ if(s=="idle"){$("ttl").textContent=!last?"Scatta la prima foto":done?"Foto di oggi fatta":"Manca la foto di oggi";$("txt").textContent=done?"Torna domani. Se la rifai, sostituisce quella di oggi.":"Metti il viso dentro la sagoma: quando sei centrato e nella posa giusta, scatta da solo."}
+ if(s=="live"){$("ttl").textContent="Entra nella sagoma";$("snap").textContent="Scatta tra 5 secondi";$("txt").textContent=last?"Segui le indicazioni in basso: la posa deve essere uguale alla prima foto.":"Guarda dritto, con gli occhi sugli occhi della sagoma. Questa posa varrà per tutte le foto."}
+ if(s=="review"){$("ttl").textContent="Foto centrata";$("txt").textContent="Posa giusta e occhi al loro posto. Se ti piace, salva."}
+ guide();compare();years()}
+/* scanner */
+const add=s=>new Promise((y,n)=>{const e=document.createElement("script");e.src=s;e.onload=y;e.onerror=()=>n(Error("file "+s));document.head.append(e)});
+const unz=async k=>{const s=atob(SCAN[k]);SCAN[k]=0;const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())};
+let loading;const model=()=>loading=loading||(async()=>{await Promise.all(["vision.js","loader.js","wasm.js","face.js"].map(add));const w=await unz("wasm"),m=await unz("face"),f0=window.fetch;
+ window.fetch=(u,o)=>String(u?.url||u).endsWith("scanner-core.wasm")?Promise.resolve(new Response(w,{headers:{"Content-Type":"application/wasm"}})):f0.call(window,u,o);
+ try{lm=await VISION.FaceLandmarker.createFromOptions({wasmLoaderPath:"",wasmBinaryPath:"scanner-core.wasm"},{baseOptions:{modelAssetBuffer:m,delegate:"CPU"},runningMode:"IMAGE",numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true})}finally{window.fetch=f0}return lm})().catch(e=>{loading=null;throw e});
+function detect(src,w,h,max){const k=Math.min(1,max/Math.max(w,h)),c=document.createElement("canvas");c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext("2d").drawImage(src,0,0,c.width,c.height);const q=lm.detect(c),p=q.faceLandmarks[0],m=q.facialTransformationMatrixes[0]?.data;if(!p||!m)return null;
+ const g=180/Math.PI,e={};for(const b of q.faceBlendshapes[0].categories)e[b.categoryName]=b.score;
+ return{p:p.map(a=>({x:a.x*w,y:a.y*h})),yaw:Math.atan2(m[8],m[10])*g,pitch:Math.asin(Math.max(-1,Math.min(1,m[9])))*g,roll:Math.atan2(m[1],m[0])*g,smile:(e.mouthSmileLeft+e.mouthSmileRight)/2,open:e.jawOpen,shut:Math.max(e.eyeBlinkLeft,e.eyeBlinkRight)}}
+/* stessa posa: angoli rispetto alla prima foto, viso rilassato */
+function posa(r,live){const l=shots(),R=l[0]?.date==day()?null:l[0],t=R?.pose||{yaw:0,pitch:0,roll:0},n=R?(live?4:6):(live?6:9),np=R?n+1:14,side=live?facing=="user":false,s=live?" dello schermo":" della foto",y=t.yaw-r.yaw,p=t.pitch-r.pitch;
+ if(Math.abs(y)>n)return"Gira il viso verso "+((y>0)!=side?"destra":"sinistra")+s;if(Math.abs(p)>np)return p>0?"Alza un po' il mento":"Abbassa un po' il mento";if(Math.abs(t.roll-r.roll)>n+1)return"Raddrizza la testa";
+ if(r.open>.25)return"Chiudi la bocca";if(r.smile>EXPR)return"Non sorridere, viso rilassato";if(r.shut>.6)return"Tieni gli occhi aperti";return""}
+function sim(s,d){const n=s.length,m=(a,k)=>a.reduce((t,p)=>t+p[k],0)/n,sx=m(s,0),sy=m(s,1),dx=m(d,0),dy=m(d,1);let a=0,b=0,q=0;s.forEach((p,i)=>{const u=p[0]-sx,v=p[1]-sy,e=d[i][0]-dx,f=d[i][1]-dy;a+=u*e+v*f;b+=u*f-v*e;q+=u*u+v*v});a/=q;b/=q;return{a,b,x:dx-a*sx+b*sy,y:dy-b*sx-a*sy}}
+const pts=(r,ix)=>ix.map(i=>[r.p[i].x,r.p[i].y]);
+async function take(src,w,h){tip("Controllo la posa…");await model();await new Promise(r=>setTimeout(r,30));const r=detect(src,w,h,1280);if(!r)throw Error("Non vedo una faccia nella foto. Prova con più luce e guarda dritto.");
+ const bad=posa(r,false);if(bad)throw Error("Posa diversa: "+bad.charAt(0).toLowerCase()+bad.slice(1)+". Poi riprova.");
+ const t=sim(pts(r,EYES),AT),x=$("shot").getContext("2d");x.setTransform(1,0,0,1,0,0);x.fillStyle="#2c0812";x.fillRect(0,0,W,H);x.setTransform(t.a,t.b,-t.b,t.a,t.x,t.y);x.drawImage(src,0,0,w,h);
+ out={pose:{yaw:r.yaw,pitch:r.pitch,roll:r.roll}};stopCam();view("review")}
+/* camera */
+function stopCam(){run++;clearInterval(timer);timer=0;stream?.getTracks().forEach(t=>t.stop());stream=null;$("vid").srcObject=null}
+async function openCam(){err();stopCam();const id=run;beep(1,.01);let s;try{if(!navigator.mediaDevices?.getUserMedia)throw{name:"x"};s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,width:{ideal:1920},height:{ideal:1440}}})}catch(e){view("idle");err(e.name=="NotFoundError"?"Non trovo una fotocamera. Usa il pulsante “Usa una foto”.":"La fotocamera non è disponibile. Controlla il permesso nelle impostazioni del telefono, oppure premi “Usa una foto”.");return}
+ if(id!=run){s.getTracks().forEach(t=>t.stop());return}stream=s;const v=$("vid");v.srcObject=s;v.classList.toggle("mir",facing=="user");await v.play().catch(()=>{});view("live");tip("Preparo lo scanner, solo la prima volta ci mette un po'…");
+ try{await model()}catch(e){if(id==run)tip("Lo scanner non si è caricato. Controlla la connessione, chiudi e riprova.");return}if(id==run)loop(id)}
+function check(r){if(!r)return["Non ti vedo: porta il viso nella sagoma"];const v=$("vid"),k=Math.max(W/v.videoWidth,H/v.videoHeight),ox=(W-v.videoWidth*k)/2,oy=(H-v.videoHeight*k)/2,s=pts(r,EYES).map(p=>[p[0]*k+ox,p[1]*k+oy]),d=AT,t=sim(s,d),z=Math.hypot(t.a,t.b),mean=(a,i)=>a.reduce((q,p)=>q+p[i],0)/a.length,dx=mean(d,0)-mean(s,0),dy=mean(d,1)-mean(s,1);
+ if(z>1.14)return["Avvicinati"];if(z<.88)return["Allontanati"];if(Math.abs(dx)>60)return[(dx>0)!=(facing=="user")?"Spostati verso destra dello schermo":"Spostati verso sinistra dello schermo"];if(Math.abs(dy)>75)return[dy>0?"Alza un po' il telefono":"Abbassa un po' il telefono"];const b=posa(r,true);return b?[b]:["Perfetto, resta fermo",1]}
+async function loop(id){let ok=0;while(id==run&&state=="live"){const v=$("vid");if(v.videoWidth&&!busy){let c;try{c=check(detect(v,v.videoWidth,v.videoHeight,640))}catch(e){c=["Un attimo…"]}tip(c[0],c[1]);ok=c[1]?ok+1:0;{if(ok==3&&!timer)count(3,true);if(!ok&&timer&&auto){clearInterval(timer);timer=0;$("num").textContent=""}}}await new Promise(r=>setTimeout(r,220))}}
+function count(n,a){clearInterval(timer);auto=!!a;const f=()=>{if(!n){clearInterval(timer);timer=0;$("num").textContent="";beep(1300,.4);shoot();return}$("num").textContent=n--;beep()};timer=setInterval(f,1000);f()}
+async function shoot(){if(busy)return;busy=1;const v=$("vid"),w=v.videoWidth,h=v.videoHeight,c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(v,0,0);try{await take(c,w,h);err()}catch(e){err(e.message)}busy=0}
+$("open").onclick=openCam;$("snap").onclick=()=>{if(!stream)return;count(5)};$("flip").onclick=()=>{facing=facing=="user"?"environment":"user";openCam()};$("stop").onclick=()=>{stopCam();view("idle")};
+$("redo").onclick=()=>{out=null;view("idle")};
+$("file").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f||busy)return;busy=1;err();const u=URL.createObjectURL(f),i=new Image();try{i.src=u;await i.decode().catch(()=>{throw Error("Non riesco ad aprire questa immagine. Prova con una foto JPG o PNG.")});await take(i,i.naturalWidth,i.naturalHeight)}catch(x){tip("");err(x.message)}URL.revokeObjectURL(u);busy=0};
+$("save").onclick=async()=>{if(!col||!assets||!out)return;const b=$("save"),m=mode;b.disabled=$("redo").disabled=true;b.textContent="Salvo…";err();let up=null;try{const blob=await new Promise(r=>$("shot").toBlob(r,"image/jpeg",.88));up=await assets.upload(blob);const d=day(),id=m+"-"+d,old=docs.find(q=>q.id==id);
+ const foto={kind:"foto",mode:m,date:d,asset:up.id,pose:out.pose};await col.doc(id).set(foto);up=null;put({id,...foto});
+ if(old)assets.delete(old.asset).catch(()=>{});out=null;sel={};view("idle")}catch(e){if(up)assets.delete(up.id).catch(()=>{});err("Non sono riuscito a salvare la foto. Riprova tra poco.")}b.disabled=$("redo").disabled=false;b.textContent="Salva foto"};
+const put=d=>{docs=docs.filter(q=>q.id!=d.id).concat(d)};
+/* recap: tutto l'anno in circa 15 secondi */
+let film=0,fy="";const ofYear=y=>shots().filter(d=>d.date.startsWith(y+"-")),wait=t=>new Promise(r=>setTimeout(r,t));
+const pic=d=>{const i=new Image();i.src=url(d);return i.decode().then(()=>i,()=>null)};
+async function recap(y){const id=++film,l=ofYear(y),x=$("rc").getContext("2d"),gap=Math.max(60,Math.min(450,15000/l.length)),q=[];fy=y;if(!$("rec").open)$("rec").showModal();$("rd").textContent="Il tuo "+y;$("rp").style.width=0;x.fillStyle="#2c0812";x.fillRect(0,0,W,H);
+ const need=n=>{while(q.length<Math.min(n,l.length))q.push(pic(l[q.length]))};need(6);await wait(900);for(let i=0;i<l.length;i++){need(i+6);const t=Date.now(),im=await q[i];q[i]=null;if(id!=film)return;if(im)x.drawImage(im,0,0,W,H);$("rd").textContent=nice(l[i].date);$("rp").style.width=(i+1)/l.length*100+"%";await wait(Math.max(0,gap-(Date.now()-t)));if(id!=film)return}
+ $("rd").textContent=l.length+" foto nel "+y}
+$("ragain").onclick=()=>recap(fy);$("rclose").onclick=()=>$("rec").close();$("rec").onclose=()=>{film++};
+function years(){const n=new Date(),Y=n.getFullYear(),ys=[...new Set(shots().map(d=>d.date.slice(0,4)))].filter(y=>ofYear(y).length>1);$("recsec").hidden=!ys.length||state!="idle";$("years").replaceChildren(...ys.reverse().map(y=>{const b=document.createElement("button");b.textContent="Guarda il "+y;b.className="main";b.onclick=()=>recap(y);return b}));
+ const due=day().endsWith("-12-31")&&shots().some(d=>d.date==day())?String(Y):n.getMonth()==0?String(Y-1):"";if(state=="idle"&&ys.includes(due)){try{if(localStorage.getItem("recap")==due)return;localStorage.setItem("recap",due)}catch(e){return}recap(due)}}
+/* confronto */
+let sel={};
+function compare(){const l=shots();$("cmpsec").hidden=!l.length||state=="live"||state=="review";if(!l.length)return;if(!l.some(d=>d.id==sel.a))sel.a=l[0].id;if(!l.some(d=>d.id==sel.b))sel.b=l[l.length-1].id;
+ $("days").textContent=l.length==1?"Il tuo punto di partenza":l.length+" giorni a confronto";for(const k of["a","b"]){$("s"+k).replaceChildren(...l.map(d=>new Option(nice(d.date),d.id)));$("s"+k).value=sel[k]}
+ $("strip").replaceChildren(...l.map(d=>{const b=document.createElement("button"),i=new Image(),s=document.createElement("span");i.src=url(d);i.alt="";i.loading="lazy";s.textContent=nice(d.date).replace(/ \d{4}$/,"");b.append(i,s);b.dataset.id=d.id;b.onclick=()=>{sel.b=d.id;draw()};return b}));$("play").disabled=l.length<2;draw()}
+function draw(){const l=shots(),a=l.find(d=>d.id==sel.a),b=l.find(d=>d.id==sel.b);if(!a||!b)return;for(const[i,d]of[["ca",a],["cb",b]])if($(i).getAttribute("src")!=url(d))$(i).src=url(d);$("sa").value=a.id;$("sb").value=b.id;const c=$("cl");clear(c);if(showL)draws(c);for(const q of $("strip").children)q.setAttribute("aria-pressed",q.dataset.id==b.id);$("del").textContent="Elimina foto “Dopo”";$("del").dataset.ok=""}
+const cut=v=>{$("rng").value=v;$("cmp").style.setProperty("--c",v+"%")};
+$("rng").oninput=e=>cut(e.target.value);$("sa").onchange=e=>{sel.a=e.target.value;draw()};$("sb").onchange=e=>{sel.b=e.target.value;draw()};
+$("cmp").style.touchAction="pan-y";$("cmp").onpointerdown=$("cmp").onpointermove=e=>{if(!e.buttons)return;const r=$("cmp").getBoundingClientRect();cut(Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100)))};
+$("lines").onclick=()=>{showL=!showL;$("lines").textContent=showL?"Nascondi sagoma":"Mostra sagoma";$("lines").setAttribute("aria-pressed",showL);draw()};
+const halt=()=>{clearInterval(playing);playing=0;$("play").textContent="Guarda tutti i giorni"};
+$("play").onclick=()=>{if(playing){halt();return}const l=shots();let i=0;cut(0);$("play").textContent="Ferma";const f=()=>{if(i>=l.length){halt();return}sel.b=l[i++].id;draw()};f();playing=setInterval(f,600)};
+$("del").onclick=async()=>{const b=$("del"),d=shots().find(q=>q.id==sel.b);if(!d)return;if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Elimina "+nice(d.date)+" per sempre";return}b.disabled=true;try{await col.doc(d.id).delete();docs=docs.filter(q=>q.id!=d.id);assets.delete(d.asset).catch(()=>{});sel={};err();view("idle")}catch(e){b.textContent="Non eliminata, riprova"}b.disabled=false};
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&state=="live"){stopCam();view("idle")}});
+(async()=>{view("load");const slow=setTimeout(()=>{$("txt").textContent="Ci sta mettendo più del solito. Controlla la connessione."},10000);const no=()=>{$("ttl").textContent="Non posso salvare le foto qui";$("txt").textContent="Chiudi e riapri. Non funziona in navigazione privata o se lo spazio è finito."};
+ const[db,as,user]=await Promise.all([use("db"),use("assets"),use("user")]).catch(()=>[]);const uid=await user?.id?.();if(!db||!as||!uid){clearTimeout(slow);no();return}assets=as;const c=db.collection("data/users/"+uid);
+ c.onSnapshot(s=>{if(s.metadata.fromCache&&!s.docs.length)return;clearTimeout(slow);docs=s.docs.map(d=>({id:d.id,...d.data()}));const first=!col;col=c;if(first)view("idle");else if(state=="idle"&&!playing)view("idle")},()=>{clearTimeout(slow);if(!col)no();else err("Collegamento perso: ricarica la pagina prima di salvare altre foto.")})})();
+}</script></body></html>
