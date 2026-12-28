@@ -1,0 +1,57 @@
+/* Notifica delle 15:30 e recap degli amici */
+{
+const $=i=>document.getElementById(i),dentro=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true,ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform=="MacIntel"&&navigator.maxTouchPoints>1);
+const leggi=(k,v)=>{try{return JSON.parse(localStorage.getItem(k))??v}catch(e){return v}},scrivi=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),un64=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0)),caso=n=>b64(crypto.getRandomValues(new Uint8Array(n)));
+const api=async(p,o={},t)=>{let r;try{r=await fetch("/api/"+p,{...o,headers:t?{authorization:"Bearer "+t}:{}})}catch(e){throw Object.assign(Error("rete"),{rete:1})}if(!r.ok)throw Object.assign(Error(""),{stato:r.status,cod:(await r.json().catch(()=>({}))).errore});return r};
+const post=(p,v,t)=>api(p,{method:"POST",body:JSON.stringify(v||{})},t).then(r=>r.json());
+
+/* ---- notifica ---- */
+const puo="serviceWorker"in navigator&&"PushManager"in window&&"Notification"in window,dico=t=>$("ntxt").textContent=t;
+const uguali=(a,b)=>{const x=a?new Uint8Array(a):[];return x.length==b.length&&b.every((v,i)=>v==x[i])};
+async function iscrivi(){const k=un64((await(await api("notifiche/chiave")).json()).chiave),w=await navigator.serviceWorker.ready;let s=await w.pushManager.getSubscription();if(s&&!uguali(s.options.applicationServerKey,k)){await s.unsubscribe();s=null}
+ s=s||await w.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k});await post("notifiche/metti",{endpoint:s.endpoint,tz:Intl.DateTimeFormat().resolvedOptions().timeZone});return s}
+function statoN(){const on=leggi("notifica",0)&&puo&&Notification.permission=="granted";$("non").hidden=on||!puo;$("noff").hidden=!on;$("cal").hidden=puo||(ios&&!dentro);
+ dico(on?"Attiva: ogni giorno alle 15:30 ti arriva un avviso, anche con il sito chiuso.":puo?"Ogni giorno alle 15:30 ti arriva una notifica per scattare la foto.":ios&&!dentro?"Su iPhone le notifiche funzionano solo dalla schermata Home: aggiungi il sito, aprilo da lì e attivale qui.":"Questo browser non riceve notifiche. Puoi mettere il promemoria nel calendario.")}
+$("non").onclick=async()=>{const b=$("non");b.disabled=true;try{const p=await Notification.requestPermission();if(p!="granted"){dico("Le notifiche sono bloccate. Attivale nelle impostazioni del telefono per questo sito, poi riprova.");return}const s=await iscrivi();scrivi("notifica",1);statoN();const r=await post("notifiche/prova",{endpoint:s.endpoint}).catch(()=>null);dico(r?.ok?"Attiva. Ti ho appena mandato una notifica di prova, la prossima arriva alle 15:30.":"Attiva per le 15:30. La notifica di prova però non è partita: controlla domani che arrivi.")}catch(e){dico(e.rete?"Serve internet per attivarla. Riprova.":"Non sono riuscito ad attivarla. Riprova tra poco.")}finally{b.disabled=false}};
+$("noff").onclick=async()=>{const b=$("noff");b.disabled=true;try{const s=await(await navigator.serviceWorker.ready).pushManager.getSubscription();if(s){await post("notifiche/togli",{endpoint:s.endpoint});await s.unsubscribe()}scrivi("notifica",0);statoN()}catch(e){dico("Non sono riuscito a spegnerla. Controlla internet e riprova.")}b.disabled=false};
+statoN();
+/* a ogni apertura si rinnova l'iscrizione, cosi' segue anche i cambi di fuso */
+if(leggi("notifica",0)&&puo&&Notification.permission=="granted")iscrivi().catch(()=>{});
+/* se il sito e' ospitato senza server, queste parti non si vedono */
+api("notifiche/chiave").catch(e=>{if(e.stato==404||e.stato==405){$("nsec").hidden=$("amsec").hidden=true}});
+
+/* ---- cifratura: la chiave viaggia solo nel link, dopo il #, e non arriva al server ---- */
+const te=new TextEncoder(),chiave=k=>crypto.subtle.importKey("raw",un64(k),"AES-GCM",false,["encrypt","decrypt"]);
+const chiudi=async(k,d,ad)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),c=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:te.encode(ad)},await chiave(k),d)),o=new Uint8Array(12+c.length);o.set(iv);o.set(c,12);return o};
+const apri=async(k,o,ad)=>crypto.subtle.decrypt({name:"AES-GCM",iv:o.slice(0,12),additionalData:te.encode(ad)},await chiave(k),o.slice(12));
+const chiudiT=async(k,v,ad)=>b64(await chiudi(k,te.encode(JSON.stringify(v)),ad)),apriT=async(k,s,ad)=>JSON.parse(new TextDecoder().decode(await apri(k,un64(s),ad)));
+
+/* ---- amici ---- */
+let amici=leggi("amici",[]),invito=null,manda=0;const salva=()=>scrivi("amici",amici),msg=t=>$("amsg").textContent=t||"",link=a=>location.origin+location.pathname+"#amico="+a.id+"."+a.k,nomeOk=i=>{const n=$(i).value.trim().slice(0,40);if(!n){msg("Scrivi prima il tuo nome.");$(i).focus()}else scrivi("nome",n);return n};
+const el=(t,c,f)=>{const e=document.createElement(t);e.textContent=c;if(f)e.onclick=f;return e};
+async function condividi(a){const u=link(a);try{if(navigator.share){await navigator.share({title:"La mia sagoma",text:"Ci scambiamo il recap di fine anno?",url:u});return}}catch(e){if(e.name=="AbortError")return}try{await navigator.clipboard.writeText(u);msg("Link copiato: mandalo al tuo amico. Vale per una persona sola.")}catch(e){$("incolla").value=u;$("incolla").select();msg("Copia il link qui sotto e mandalo al tuo amico.")}}
+function lista(){$("amlist").replaceChildren(...amici.map(a=>{const d=el("div","");d.className="amico";const t=el("div",""),r=el("div","");r.className="row";t.append(el("b",a.nome||"Invito in attesa"),el("p",a.finita?"Il collegamento non c'è più.":!a.nome?"Il tuo amico deve ancora accettare.":a.recap?"Il suo recap è pronto.":"Collegati. Il suo recap arriva dal 31 dicembre, quando apre il sito."));
+ if(a.mandato)t.append(el("p","Il tuo "+a.mandato+" è arrivato."));if(a.nome&&a.recap&&!a.finita){const b=el("button","Guarda il "+a.recap.anno+" di "+a.nome,()=>guarda(a));b.className="main";r.append(b)}if(!a.nome&&!a.finita)r.append(el("button","Manda invito",()=>condividi(a)));
+ r.append(el("button",a.sicuro?"Conferma: togli":"Togli",async()=>{if(!a.sicuro&&!a.finita){a.sicuro=1;lista();return}try{if(!a.finita)await post("amici/"+a.id+"/togli",{},a.t).catch(e=>{if(e.stato!=404)throw e});amici=amici.filter(x=>x!=a);salva();msg("Tolto. I recap che vi eravate mandati sono stati cancellati dal server.")}catch(e){a.sicuro=0;msg("Non sono riuscito a toglierlo. Controlla internet e riprova.")}lista()}));d.append(t,r);return d}))}
+const pulito=()=>amici.map(({sicuro,...a})=>a);
+$("crea").onclick=async()=>{const n=nomeOk("nome");if(!n)return;const b=$("crea");b.disabled=true;msg();const a={id:caso(16),k:caso(32),t:caso(24),io:"a"};try{await post("amici/"+a.id+"/crea",{token:a.t,nome:await chiudiT(a.k,n,"nome|a")});amici.push(a);salva();lista();await condividi(a)}catch(e){msg("Non sono riuscito a creare l'invito. Controlla internet e riprova.")}b.disabled=false};
+async function mostraInvito(s){const m=/amico=([\w-]{22})\.([\w-]{43})/.exec(s);if(!m){msg("Questo non è un invito valido. Copia il link per intero.");return}const[,id,k]=m;msg();if(amici.some(a=>a.id==id)){msg("Questo invito è già nella tua lista.");return}
+ try{const{nome}=await(await api("amici/"+id+"/invito")).json(),n=await apriT(k,nome,"nome|a");invito={id,k,nome:String(n).slice(0,40)};$("itit").textContent=invito.nome+" vuole scambiare il recap con te";const fuori=ios&&!dentro;$("isafari").hidden=!fuori;$("isi").hidden=fuori;$("invito").hidden=false;$("nome2").value=leggi("nome","");$("invito").scrollIntoView({block:"center"})}
+ catch(e){msg(e.cod=="usato"?"Questo invito è già stato usato. Chiedine uno nuovo.":e.cod=="scaduto"?"Questo invito è scaduto o è stato annullato. Chiedine uno nuovo.":e.rete?"Serve internet per aprire l'invito.":"Non riesco ad aprire l'invito. Controlla di aver copiato tutto il link.");$("amsec").scrollIntoView()}}
+$("isi").onsubmit=async e=>{e.preventDefault();const n=nomeOk("nome2");if(!n||!invito)return;const b=$("accetta");b.disabled=true;const a={id:invito.id,k:invito.k,t:caso(24),io:"b",nome:invito.nome};try{await post("amici/"+a.id+"/accetta",{token:a.t,nome:await chiudiT(a.k,n,"nome|b")});amici.push(a);salva();invito=null;$("invito").hidden=true;$("nome").value=n;lista();msg("Fatto, siete collegati.");spedisci()}catch(x){$("ierr").textContent=x.cod=="usato"?"Qualcun altro ha già usato questo invito.":x.cod=="scaduto"?"Questo invito è scaduto.":"Non ha funzionato. Riprova."}b.disabled=false};
+$("rifiuta").onclick=()=>{invito=null;$("invito").hidden=true};$("icopia").onclick=async()=>{const u=link(invito);try{await navigator.clipboard.writeText(u);$("ierr").textContent="Copiato. Ora apri La mia sagoma dalla schermata Home e incollalo in “Hai ricevuto un invito?”."}catch(e){$("ierr").textContent=u}};
+$("vedi").onsubmit=e=>{e.preventDefault();const v=$("incolla").value;$("incolla").value="";mostraInvito(v)};
+
+async function aggiorna(){for(const a of amici){if(a.finita)continue;try{const s=await(await api("amici/"+a.id+"/stato",{},a.t)).json(),l=a.io=="a"?"b":"a";if(s.altro&&!a.nome)a.nome=String(await apriT(a.k,s.altro,"nome|"+l)).slice(0,40);a.recap=s.recap;a.mandato=s.mio}catch(e){if(e.stato==404||e.stato==403)a.finita=1}}scrivi("amici",pulito());lista();spedisci()}
+/* di solito 366 foto da circa 30 KB: si mandano piccole, bastano per il recap */
+const piccola=async u=>{const i=new Image();i.src=u;await i.decode();const c=document.createElement("canvas");c.width=450;c.height=600;c.getContext("2d").drawImage(i,0,0,450,600);for(const q of[.75,.55,.35]){const b=await new Promise(r=>c.toBlob(r,"image/jpeg",q));if(b.size<115000)return new Uint8Array(await b.arrayBuffer())}throw Error("grande")};
+async function spedisci(){const S=self.sagoma,y=S?.dovuto();if(manda||!y||S.anno(y).length<2)return;const chi=amici.filter(a=>a.nome&&!a.finita&&a.mandato!=y);if(!chi.length)return;manda=1;
+ for(const a of chi)try{const l=S.anno(y).slice(-366);msg("Mando il tuo "+y+" a "+a.nome+". Tieni aperto il sito.");await post("amici/"+a.id+"/inizio",{},a.t);let i=0;const una=async()=>{while(i<l.length){const n=i++,f=await piccola(S.url(l[n]));await api("amici/"+a.id+"/foto/"+y+"/"+n,{method:"PUT",body:await chiudi(a.k,f,a.io+"|"+y+"|"+n)},a.t)}};await Promise.all([una(),una(),una(),una()]);
+  await post("amici/"+a.id+"/fine/"+y,{n:l.length,meta:await chiudiT(a.k,l.map(d=>d.date),a.io+"|"+y)},a.t);a.mandato=+y;msg("Il tuo "+y+" è arrivato a "+a.nome+".")}catch(e){msg("Il tuo recap non è arrivato a "+a.nome+". Riprovo quando riapri il sito.")}
+ manda=0;scrivi("amici",pulito());lista()}
+async function guarda(a){msg();try{const y=a.recap.anno,l=a.io=="a"?"b":"a",date=await apriT(a.k,a.recap.meta,l+"|"+y);
+ await self.sagoma.recap(String(y),{nome:a.nome,l:date.map((date,n)=>({date:String(date),n})),pic:async d=>{try{const o=new Uint8Array(await(await api("amici/"+a.id+"/foto/"+y+"/"+d.n,{},a.t)).arrayBuffer());return await createImageBitmap(new Blob([await apri(a.k,o,l+"|"+y+"|"+d.n)],{type:"image/jpeg"}))}catch(e){return null}}})}catch(e){msg("Non riesco ad aprire il recap. Riprova tra poco.")}}
+$("nome").value=leggi("nome","");lista();document.addEventListener("sagoma",()=>spedisci());aggiorna();
+const daLink=()=>{if(location.hash.startsWith("#amico=")){const h=location.hash;history.replaceState(null,"",location.pathname);mostraInvito(h)}};addEventListener("hashchange",daLink);daLink();
+}
