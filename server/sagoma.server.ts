@@ -284,7 +284,7 @@ export class Rooms extends DurableObject<Env> {
       const d = (await req.json().catch(() => null)) as { n?: unknown; meta?: unknown } | null;
       const n = Number(d?.n);
       const anno = Number(x);
-      if (!d || !testo(d.meta, 20_000) || !(n > 1 && n <= MAX_FOTO) || !(anno > 2000 && anno < 3000))
+      if (!d || !testo(d.meta, 20_000) || !(n > 1 && n <= MAX_FOTO) || !(Number.isInteger(anno) && anno > 2000 && anno < 100_000_000))
         return no(400, "dati");
       const ci = (await s.list({ prefix: `f:${io}:` })).size;
       if (ci !== n) return no(409, "incompleto");

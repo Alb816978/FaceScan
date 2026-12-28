@@ -12,7 +12,7 @@ const db={collection:()=>({doc:id=>({set:async v=>{await op("dati","readwrite",s
 /* si salvano i byte, non il Blob: su iOS e' piu' affidabile */
 const assets={upload:async b=>{const id=crypto.randomUUID(),a=await b.arrayBuffer();await op("foto","readwrite",s=>s.put(a,id));urls.set(id,URL.createObjectURL(b));return{id}},delete:async id=>{await op("foto","readwrite",s=>s.delete(id));URL.revokeObjectURL(urls.get(id));urls.delete(id)}};
 /* ripristino di una copia: tutto insieme, poi un solo avviso */
-const importa=async l=>{await carica();for(const n of l){const id=crypto.randomUUID();await op("foto","readwrite",s=>s.put(n.foto,id));const v={...n.riga,asset:id};await op("dati","readwrite",s=>s.put(v,n.id));urls.set(id,URL.createObjectURL(new Blob([n.foto],{type:"image/jpeg"})));righe.set(n.id,v)}if(l.length)avvisa()};
+const importa=async l=>{await carica();for(const n of l){if(!n.foto){await op("dati","readwrite",s=>s.put(n.riga,n.id));righe.set(n.id,n.riga);continue}const id=crypto.randomUUID();await op("foto","readwrite",s=>s.put(n.foto,id));const v={...n.riga,asset:id};await op("dati","readwrite",s=>s.put(v,n.id));urls.set(id,URL.createObjectURL(new Blob([n.foto],{type:"image/jpeg"})));righe.set(n.id,v)}if(l.length)avvisa()};
 navigator.storage?.persist?.().catch(()=>{});
 self.archivio={importa,use:async n=>({db,assets,user:{id:async()=>"io"}})[n]||null};
 }
