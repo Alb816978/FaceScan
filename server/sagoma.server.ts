@@ -179,8 +179,9 @@ export class Rooms extends DurableObject<Env> {
         // Sale prima del controllo, cosi' tante prove insieme non lo saltano.
         // L'attivazione non conta: il codice e' troppo lungo da indovinare.
         const f = (await s.get<{ n: number; t: number }>("errori")) ?? { n: 0, t: 0 };
-        const n = Date.now() - f.t > 15 * 60_000 ? 0 : f.n;
-        if (n >= 10) return no(429, "aspetta");
+        const n = Date.now() - f.t > 60 * 60_000 ? 0 : f.n;
+        // La password puo' essere corta: 5 errori e si aspetta un'ora.
+        if (n >= 5) return no(429, "aspetta");
         await s.put("errori", { n: n + 1, t: Date.now() });
       }
       const d = (await req.json().catch(() => null)) as {
@@ -191,7 +192,7 @@ export class Rooms extends DurableObject<Env> {
       if (cosa === "attiva") {
         if (!testo(d.codice, 100) || (await sha(d.codice)) !== ATTIVAZIONE) return no(403, "codice");
         if ((await s.get("attivato")) === ATTIVAZIONE) return no(403, "codice");
-        if (d.password.length < 10) return no(400, "corta");
+        if (d.password.length < 3) return no(400, "corta");
         await s.put("attivato", ATTIVAZIONE);
         const sale = b64(crypto.getRandomValues(new Uint8Array(16)));
         await s.put("accesso", { sale, hash: await this.impasta(d.password, sale) });
