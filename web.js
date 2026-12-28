@@ -5,4 +5,11 @@ if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch((
 let invito=null;const mostra=()=>{$("installa").hidden=dentro;$("ios").hidden=!ios;$("altri").hidden=ios;$("metti").hidden=!invito};
 addEventListener("beforeinstallprompt",e=>{e.preventDefault();invito=e;mostra()});addEventListener("appinstalled",()=>{$("installa").hidden=true});
 $("metti").onclick=async()=>{const e=invito;invito=null;await e?.prompt();mostra()};mostra();
+/* conteggi anonimi: partono solo numeri ("una visita", "una foto"), mai chi, mai quale foto */
+const L=localStorage,leggi=()=>{try{return JSON.parse(L.getItem("conta"))||{}}catch(e){return{}}},no=()=>navigator.globalPrivacyControl||navigator.doNotTrack=="1"||L.getItem("noconta")=="1";let parte=0;
+const manda=async()=>{const q=leggi();if(parte||!Object.keys(q).length)return;parte=1;try{const r=await fetch("/api/conta",{method:"POST",body:JSON.stringify(q),keepalive:true});if(r.ok||r.status==400){const o=leggi();for(const k in q)if(!(o[k]-=q[k]))delete o[k];L.setItem("conta",JSON.stringify(o))}}catch(e){}parte=0};
+const segna=(...k)=>{try{if(no()){L.removeItem("conta");return}const q=leggi();for(const x of k)q[x]=Math.min(20,(q[x]||0)+1);L.setItem("conta",JSON.stringify(q));manda()}catch(e){}};
+const visita=()=>{try{if(no())return;const d=new Date(),g=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"),k=["v"],primo=L.getItem("primo");if(!primo){L.setItem("primo",g);k.push("n")}if(L.getItem("ultimo")!=g){L.setItem("ultimo",g);k.push("p")}
+ const eta=primo?Math.round((new Date(g)-new Date(primo))/864e5):0;for(const n of[7,14,30])if(eta>=n&&!L.getItem("d"+n)){L.setItem("d"+n,"1");k.push("d"+n)}segna(...k)}catch(e){}};
+document.addEventListener("conta",e=>segna(e.detail));visita();let via=Date.now();document.addEventListener("visibilitychange",()=>{if(document.hidden)via=Date.now();else if(Date.now()-via>18e5)visita()});
 }

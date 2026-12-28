@@ -8,12 +8,23 @@ type Env = { ROOMS: DurableObjectNamespace };
 type Lato = "a" | "b";
 type Persona = { hash: string; nome: string };
 type Recap = { anno: number; n: number; meta: string };
-type Telefono = { endpoint: string; tz: string; prove: number };
+type Telefono = { endpoint: string; tz: string; prove: number; ora?: string };
+type Numeri = Record<string, number>;
+type Accesso = { sale: string; hash: string };
 
 const GIORNO = 86_400_000;
 const MAX_FOTO = 366;
 const MAX_BYTE = 120_000;
 const enc = new TextEncoder();
+/** Impronta del codice usa e getta che attiva il pannello. Il codice non e' qui e da questa non si ricava. */
+const ATTIVAZIONE = "GG0jtc7TNHF8iCAQSCZZIVtGj4rIUHfSHEvBGsWpDm8";
+const SESSIONE = 30 * GIORNO;
+/** v visite, p persone, n nuove, f foto, s periodi, r premi, d7/d14/d30 chi torna. */
+const DAL_TELEFONO = ["v", "p", "n", "f", "s", "r", "d7", "d14", "d30"];
+const oggiRoma = (t = Date.now()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(t);
+const giornoPrima = (g: string, n: number) =>
+  new Date(Date.parse(g + "T12:00:00Z") - n * GIORNO).toISOString().slice(0, 10);
 
 const json = (v: unknown, status = 200) =>
   new Response(JSON.stringify(v), {
@@ -47,8 +58,9 @@ export function servizioValido(endpoint: unknown): endpoint is string {
   }
 }
 
-/** Prossime 15:30 nel fuso del telefono, anche quando cambia l'ora legale. */
-export function prossime1530(tz: string, ora = Date.now()): number {
+/** Prossima ora scelta (di solito 15:30) nel fuso del telefono, anche quando cambia l'ora legale. */
+export function prossime1530(tz: string, ora = Date.now(), scelta = "15:30"): number {
+  const [hh, mm] = scelta.split(":").map(Number);
   const f = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
     hourCycle: "h23",
@@ -66,7 +78,7 @@ export function prossime1530(tz: string, ora = Date.now()): number {
   };
   const oggi = new Date(locale(ora));
   for (let g = 0; g < 3; g++) {
-    const voluta = Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), oggi.getUTCDate() + g, 15, 30);
+    const voluta = Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), oggi.getUTCDate() + g, hh, mm);
     let t = voluta;
     for (let i = 0; i < 3; i++) t += voluta - locale(t);
     if (t > ora + 1000) return t;
@@ -75,9 +87,13 @@ export function prossime1530(tz: string, ora = Date.now()): number {
 }
 
 export class Rooms extends DurableObject<Env> {
-  quando(tz: string) {
-    return prossime1530(tz);
+  quando(tz: string, ora?: string) {
+    return prossime1530(tz, Date.now(), ora);
   }
+
+  /** Tentativi recenti per indirizzo: solo in memoria, un minuto, mai salvati. */
+  private recenti = new Map<string, number>();
+  private minuto = 0;
 
   async fetch(req: Request): Promise<Response> {
     const u = new URL(req.url);
@@ -85,7 +101,138 @@ export class Rooms extends DurableObject<Env> {
     if (tipo === "vapid") return json(await this.vapid());
     if (tipo === "telefono") return this.telefono(req, resto[0]);
     if (tipo === "amici") return this.amici(req, resto);
+    if (tipo === "conta") return this.conta(req);
+    if (tipo === "admin") return this.admin(req, resto[0]);
     return no(404, "niente");
+  }
+
+  /* ---- conteggi: solo somme per giorno, nessun dato su chi ---- */
+  private async conta(req: Request) {
+    const ip = req.headers.get("x-ip");
+    if (ip) {
+      const m = Math.floor(Date.now() / 60_000);
+      if (m !== this.minuto) {
+        this.minuto = m;
+        this.recenti.clear();
+      }
+      const n = (this.recenti.get(ip) ?? 0) + 1;
+      this.recenti.set(ip, n);
+      if (n > 30) return no(429, "aspetta");
+    }
+    const d = (await req.json()) as Numeri;
+    const s = this.ctx.storage;
+    const g = oggiRoma();
+    const riga = (await s.get<Numeri>("g:" + g)) ?? {};
+    const tot = (await s.get<Numeri>("tot")) ?? {};
+    for (const [k, v] of Object.entries(d)) {
+      riga[k] = (riga[k] ?? 0) + v;
+      tot[k] = Math.max(0, (tot[k] ?? 0) + v);
+    }
+    await s.put("g:" + g, riga);
+    await s.put("tot", tot);
+    return json({ ok: true });
+  }
+
+  private async segna(d: Numeri) {
+    try {
+      const c = this.env.ROOMS.get(this.env.ROOMS.idFromName("conta"));
+      const r = await c.fetch("https://do/conta", { method: "POST", body: JSON.stringify(d) });
+      await r.body?.cancel();
+    } catch {
+      // un conteggio perso non deve fermare il resto
+    }
+  }
+
+  /* ---- pannello: una sola persona, con password scelta da lei ---- */
+  private async impasta(password: string, sale: string) {
+    const k = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, [
+      "deriveBits",
+    ]);
+    return b64(
+      await crypto.subtle.deriveBits(
+        { name: "PBKDF2", hash: "SHA-256", salt: enc.encode(sale), iterations: 100_000 },
+        k,
+        256,
+      ),
+    );
+  }
+
+  private async apriSessione() {
+    const t = b64(crypto.getRandomValues(new Uint8Array(32)));
+    await this.ctx.storage.put("s:" + (await sha(t)), Date.now() + SESSIONE);
+    const r = json({ ok: true });
+    r.headers.set(
+      "set-cookie",
+      `faceday_admin=${t}; Path=/api/admin; Max-Age=${SESSIONE / 1000}; HttpOnly; Secure; SameSite=Strict`,
+    );
+    return r;
+  }
+
+  private async admin(req: Request, cosa: string) {
+    const s = this.ctx.storage;
+    if (cosa === "attiva" || cosa === "entra") {
+      if (cosa === "entra") {
+        // Sale prima del controllo, cosi' tante prove insieme non lo saltano.
+        // L'attivazione non conta: il codice e' troppo lungo da indovinare.
+        const f = (await s.get<{ n: number; t: number }>("errori")) ?? { n: 0, t: 0 };
+        const n = Date.now() - f.t > 15 * 60_000 ? 0 : f.n;
+        if (n >= 10) return no(429, "aspetta");
+        await s.put("errori", { n: n + 1, t: Date.now() });
+      }
+      const d = (await req.json().catch(() => null)) as {
+        codice?: unknown;
+        password?: unknown;
+      } | null;
+      if (!d || !testo(d.password, 200)) return no(400, "dati");
+      if (cosa === "attiva") {
+        if (!testo(d.codice, 100) || (await sha(d.codice)) !== ATTIVAZIONE) return no(403, "codice");
+        if ((await s.get("attivato")) === ATTIVAZIONE) return no(403, "codice");
+        if (d.password.length < 10) return no(400, "corta");
+        await s.put("attivato", ATTIVAZIONE);
+        const sale = b64(crypto.getRandomValues(new Uint8Array(16)));
+        await s.put("accesso", { sale, hash: await this.impasta(d.password, sale) });
+        const vecchie = [...(await s.list({ prefix: "s:" })).keys()];
+        for (const k of vecchie) await s.delete(k);
+      } else {
+        const a = await s.get<Accesso>("accesso");
+        if (!a || (await sha(await this.impasta(d.password, a.sale))) !== (await sha(a.hash)))
+          return no(403, "password");
+      }
+      await s.delete("errori");
+      return this.apriSessione();
+    }
+    const t = /(?:^|;\s*)faceday_admin=([\w-]{43})(?:;|$)/.exec(req.headers.get("cookie") ?? "")?.[1];
+    const chiave = t ? "s:" + (await sha(t)) : "";
+    const scade = chiave ? await s.get<number>(chiave) : undefined;
+    if (!scade || scade < Date.now()) {
+      if (scade) await s.delete(chiave);
+      return no(401, "entra");
+    }
+    if (cosa === "esci") {
+      await s.delete(chiave);
+      const r = json({ ok: true });
+      r.headers.set(
+        "set-cookie",
+        "faceday_admin=; Path=/api/admin; Max-Age=0; HttpOnly; Secure; SameSite=Strict",
+      );
+      return r;
+    }
+    if (cosa !== "numeri") return no(404, "niente");
+    const righe = (await s.list<Numeri>({ prefix: "g:" })) as Map<string, Numeri>;
+    const oggi = oggiRoma();
+    const giorni = Array.from({ length: 30 }, (_, i) => {
+      const g = giornoPrima(oggi, 29 - i);
+      return { g, ...righe.get("g:" + g) };
+    });
+    // Persone nuove arrivate da almeno 7, 14, 30 giorni: servono per la percentuale di chi torna.
+    const base: Numeri = {};
+    for (const n of [7, 14, 30]) {
+      const fino = "g:" + giornoPrima(oggi, n);
+      base[n] = 0;
+      for (const [k, r] of righe) if (k <= fino) base[n] += r.n ?? 0;
+    }
+    const dal = [...righe.keys()][0]?.slice(2) ?? null;
+    return json({ giorni, tot: (await s.get<Numeri>("tot")) ?? {}, base, dal });
   }
 
   /* ---- chiavi del sito per le notifiche: create una volta, restano qui ---- */
@@ -111,14 +258,19 @@ export class Rooms extends DurableObject<Env> {
   private async telefono(req: Request, cosa: string) {
     const s = this.ctx.storage;
     if (cosa === "togli") {
+      if (await s.get("contato")) await this.segna({ t: -1 });
       await s.deleteAlarm();
       await s.deleteAll();
       return json({ ok: true });
     }
     if (cosa === "metti") {
-      const { endpoint, tz } = (await req.json()) as Telefono;
-      await s.put("tel", { endpoint, tz, prove: 0 });
-      const t = this.quando(tz);
+      const { endpoint, tz, ora } = (await req.json()) as Telefono;
+      await s.put("tel", { endpoint, tz, ora, prove: 0 });
+      if (!(await s.get("contato"))) {
+        await s.put("contato", true);
+        await this.segna({ t: 1 });
+      }
+      const t = this.quando(tz, ora);
       await s.setAlarm(t);
       return json({ ok: true, prossima: t });
     }
@@ -128,7 +280,11 @@ export class Rooms extends DurableObject<Env> {
     if (Date.now() - ultima < 20_000) return no(429, "aspetta");
     await s.put("prova", Date.now());
     const stato = await this.invia(tel);
-    if (stato === 404 || stato === 410) await s.deleteAll();
+    if (stato === 404 || stato === 410) {
+      if (await s.get("contato")) await this.segna({ t: -1 });
+      await s.deleteAlarm();
+      await s.deleteAll();
+    }
     return json({ ok: stato >= 200 && stato < 300, stato });
   }
 
@@ -182,9 +338,10 @@ export class Rooms extends DurableObject<Env> {
     const tel = await s.get<Telefono>("tel");
     if (!tel) return this.scadenza();
     // Prima si fissa domani, cosi' un errore non ferma i giorni dopo.
-    await s.setAlarm(this.quando(tel.tz));
+    await s.setAlarm(this.quando(tel.tz, tel.ora));
     const stato = await this.invia(tel);
     if (stato === 404 || stato === 410) {
+      if (await s.get("contato")) await this.segna({ t: -1 });
       await s.deleteAlarm();
       await s.deleteAll();
     } else if ((stato >= 500 || stato === 429) && tel.prove < 3) {
@@ -233,6 +390,7 @@ export class Rooms extends DurableObject<Env> {
       if (!b) {
         await s.put("b", p);
         await s.deleteAlarm();
+        await this.segna({ a: 1 });
       }
       return json({ ok: true, altro: a.nome });
     }
@@ -309,7 +467,7 @@ export class Rooms extends DurableObject<Env> {
 /** Risponde alle richieste /api/ del sito; null per tutto il resto. */
 export async function api(req: Request, env: Env): Promise<Response | null> {
   const u = new URL(req.url);
-  const m = /^\/api\/(notifiche|amici)(?:\/(.*))?$/.exec(u.pathname);
+  const m = /^\/api\/(notifiche|amici|conta|admin)(?:\/(.*))?$/.exec(u.pathname);
   if (!m) return null;
   if (!env.ROOMS) return no(503, "non pronto");
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTE + 1000) return no(413, "grande");
@@ -319,6 +477,37 @@ export async function api(req: Request, env: Env): Promise<Response | null> {
       init as never,
     ) as unknown as Promise<Response>;
 
+  if (m[1] === "conta") {
+    if (req.method !== "POST" || m[2]) return no(404, "niente");
+    const da = req.headers.get("origin");
+    if (da && da !== u.origin) return no(403, "no");
+    const d = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const buoni: Numeri = {};
+    for (const k of DAL_TELEFONO) {
+      const v = d?.[k];
+      if (Number.isInteger(v) && (v as number) > 0) buoni[k] = Math.min(20, v as number);
+    }
+    if (!Object.keys(buoni).length) return no(400, "dati");
+    return chiama("conta", "conta", {
+      method: "POST",
+      headers: { "x-ip": req.headers.get("cf-connecting-ip") ?? "?" },
+      body: JSON.stringify(buoni),
+    });
+  }
+
+  if (m[1] === "admin") {
+    const cosa = m[2] ?? "";
+    const ok = cosa === "numeri" ? "GET" : /^(attiva|entra|esci)$/.test(cosa) ? "POST" : "";
+    if (req.method !== ok) return no(404, "niente");
+    const da = req.headers.get("origin");
+    if (ok === "POST" && da !== u.origin) return no(403, "no");
+    return chiama("conta", "admin/" + cosa, {
+      method: ok,
+      headers: { cookie: req.headers.get("cookie") ?? "" },
+      body: ok === "POST" ? await req.arrayBuffer() : undefined,
+    });
+  }
+
   if (m[1] === "notifiche") {
     if (m[2] === "chiave" && req.method === "GET") {
       const { pub } = (await (await chiama("vapid", "vapid")).json()) as { pub: string };
@@ -326,7 +515,11 @@ export async function api(req: Request, env: Env): Promise<Response | null> {
     }
     const cosa = m[2] ?? "";
     if (req.method !== "POST" || !["metti", "togli", "prova"].includes(cosa)) return no(404, "niente");
-    const d = (await req.json().catch(() => null)) as { endpoint?: unknown; tz?: unknown } | null;
+    const d = (await req.json().catch(() => null)) as {
+      endpoint?: unknown;
+      tz?: unknown;
+      ora?: unknown;
+    } | null;
     if (!d || !servizioValido(d.endpoint)) return no(400, "indirizzo");
     let tz = testo(d.tz, 60) ? d.tz : "Europe/Rome";
     try {
@@ -334,9 +527,10 @@ export async function api(req: Request, env: Env): Promise<Response | null> {
     } catch {
       tz = "Europe/Rome";
     }
+    const ora = testo(d.ora, 5) && /^([01]\d|2[0-3]):[0-5]\d$/.test(d.ora) ? d.ora : "15:30";
     return chiama("p:" + (await sha(d.endpoint)), "telefono/" + cosa, {
       method: "POST",
-      body: JSON.stringify({ endpoint: d.endpoint, tz }),
+      body: JSON.stringify({ endpoint: d.endpoint, tz, ora }),
     });
   }
 
