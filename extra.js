@@ -19,7 +19,7 @@ $("brip").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)r
  await A.importa(n);self.amiciDaCopia?.(j.amici,j.nome);dico(n.length?(n.length==1?"Ripristinata 1 foto.":"Ripristinate "+n.length+" foto."):"In questa copia non c'erano foto nuove.")}catch(x){dico(x.name=="QuotaExceededError"?"Non c'è abbastanza spazio sul telefono.":"Questo file non è una copia di La mia sagoma, oppure è rovinato. Scegli il file .zip che avevi salvato.")}};
 /* ---- video del recap: solo il proprio, non quello degli amici ---- */
 const tipo=self.MediaRecorder&&HTMLCanvasElement.prototype.captureStream&&["video/mp4;codecs=avc1.42E01F","video/mp4","video/webm;codecs=vp9","video/webm"].find(t=>MediaRecorder.isTypeSupported(t)),V=$("rvid");let anno="",gira=0;
-const scritta=(x,t)=>{x.fillStyle="#000000b0";x.fillRect(0,1090,900,110);x.fillStyle="#fff";x.font="700 60px system-ui,sans-serif";x.textAlign="center";x.fillText(t,450,1165)};
+const scritta=(x,t)=>{x.fillStyle="#000";x.fillRect(0,1090,900,110);x.fillStyle="#fff";x.font="700 60px system-ui,sans-serif";x.textAlign="center";x.fillText(t,450,1165)};
 self.recapAperto=(y,da)=>{anno=y;$("rd").hidden=!!da?.video;if(!da?.video){gira++;V.pronto=null;V.disabled=false;V.textContent="Salva il video"}V.hidden=!tipo||!!(da&&!da.video)};
 V.onclick=async()=>{if(V.pronto){const f=V.pronto;V.pronto=null;V.disabled=true;await consegna(f,V,"Salva il file").catch(()=>{});V.disabled=false;V.pronto=f;return}
  const id=++gira,S=self.sagoma,s=$("rc").captureStream(30),pezzi=[],r=new MediaRecorder(s,{mimeType:tipo,videoBitsPerSecond:6e6});r.ondataavailable=e=>e.data.size&&pezzi.push(e.data);const fine=new Promise(y=>r.onstop=y);V.disabled=true;V.textContent="Registro il video…";r.start(1000);
