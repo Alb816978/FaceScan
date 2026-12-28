@@ -27,7 +27,7 @@ const SESSIONE = 30 * GIORNO;
 const DAL_TELEFONO = [
   ...["v", "p", "n", "f", "s", "r", "d1", "d3", "d7", "d14", "d30"],
   // tipo di dispositivo, app installata, traguardi (periodo iniziato, 1, 3, 7, 30, 100 foto)
-  ...["ti", "ta", "tc", "app", "k0", "k1", "k3", "k7", "k30", "k100"],
+  ...["ti", "ta", "tc", "app", "pf", "k0", "k1", "k3", "k7", "k30", "k100"],
   // fotocamera aperta o bloccata, foto rifatte o eliminate, recap visti, video e copie salvati
   ...["o", "z", "re", "x", "w", "vs", "cs"],
   // inviti creati e aperti, recap mandati, promemoria, messaggi
@@ -478,6 +478,7 @@ export class Rooms extends DurableObject<Env> {
         altro: (io === "a" ? b : a)?.nome ?? null,
         recap: (await s.get<Recap>("r:" + altro)) ?? null,
         oggi: (await s.get<string>("o:" + altro)) ?? null,
+        profilo: (await s.get<number>("pv:" + altro)) ?? 0,
         chat: (await s.get<number>("u:" + altro)) ?? 0,
         mio: (await s.get<Recap>("r:" + io))?.anno ?? null,
       });
@@ -508,6 +509,16 @@ export class Rooms extends DurableObject<Env> {
       const arrivata = await this.avvisa(altro, "promemoria", id);
       if (!arrivata) await s.delete("sp:" + io);
       return json({ arrivata });
+    }
+    if (azione === "profilo") {
+      // Nome, frase e foto piccola, cifrati: li apre solo l'amico.
+      if (req.method === "GET")
+        return json({ dato: (await s.get<string>("pr:" + altro)) ?? null });
+      const d = (await req.json().catch(() => null)) as { dato?: unknown } | null;
+      if (!d || !testo(d.dato, 60_000)) return no(400, "dati");
+      await s.put("pr:" + io, d.dato);
+      await s.put("pv:" + io, Date.now());
+      return json({ ok: true });
     }
     if (azione === "chat") {
       if (req.method === "GET") {
@@ -663,7 +674,7 @@ export async function api(req: Request, env: Env): Promise<Response | null> {
   const ok =
     azione === "foto"
       ? /^(GET|PUT)$/.test(req.method)
-      : azione === "chat"
+      : azione === "chat" || azione === "profilo"
         ? /^(GET|POST)$/.test(req.method)
         : metodo[azione] === req.method;
   if (!/^[\w-]{22}$/.test(id) || !ok) return no(404, "niente");
