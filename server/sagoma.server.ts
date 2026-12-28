@@ -254,10 +254,20 @@ export class Rooms extends DurableObject<Env> {
       return json({
         altro: (io === "a" ? b : a)?.nome ?? null,
         recap: (await s.get<Recap>("r:" + altro)) ?? null,
+        oggi: (await s.get<string>("o:" + altro)) ?? null,
         mio: (await s.get<Recap>("r:" + io))?.anno ?? null,
       });
     }
     if (!b) return no(409, "attesa");
+
+    if (azione === "oggi") {
+      // Giorni fatti nella sfida, cifrati: qui non si possono leggere.
+      const d = (await req.json().catch(() => null)) as { dato?: unknown } | null;
+      if (!d || (d.dato !== null && !testo(d.dato, 1000))) return no(400, "dati");
+      if (d.dato === null) await s.delete("o:" + io);
+      else await s.put("o:" + io, d.dato);
+      return json({ ok: true });
+    }
 
     const i = Number(y);
     if (azione === "foto") {
@@ -337,6 +347,7 @@ export async function api(req: Request, env: Env): Promise<Response | null> {
     togli: "POST",
     inizio: "POST",
     fine: "POST",
+    oggi: "POST",
     invito: "GET",
     stato: "GET",
   };
