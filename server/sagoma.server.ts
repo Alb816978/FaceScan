@@ -589,7 +589,29 @@ export class Rooms extends DurableObject<Env> {
 }
 
 /** Risponde alle richieste /api/ del sito; null per tutto il resto. */
+/** Il sito puo' stare anche su GitHub e usare questo server. Il pannello admin no: resta solo qui. */
+const FUORI = /^https:\/\/(alb816978|faceday)\.github\.io$/;
 export async function api(req: Request, env: Env): Promise<Response | null> {
+  const da = req.headers.get("origin") ?? "";
+  const u = new URL(req.url);
+  if (!FUORI.test(da) || !/^\/api\/(notifiche|amici|conta)(\/|$)/.test(u.pathname))
+    return rispondi(req, env);
+  const permessi = {
+    "access-control-allow-origin": da,
+    "access-control-allow-methods": "GET, POST, PUT",
+    "access-control-allow-headers": "authorization, content-type",
+    "access-control-max-age": "86400",
+    vary: "Origin",
+  };
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: permessi });
+  const r = await rispondi(req, env);
+  if (!r) return r;
+  const h = new Headers(r.headers);
+  for (const [k, v] of Object.entries(permessi)) h.set(k, v);
+  return new Response(r.body, { status: r.status, headers: h });
+}
+
+async function rispondi(req: Request, env: Env): Promise<Response | null> {
   const u = new URL(req.url);
   const m = /^\/api\/(notifiche|amici|conta|admin)(?:\/(.*))?$/.exec(u.pathname);
   if (!m) return null;
@@ -604,7 +626,7 @@ export async function api(req: Request, env: Env): Promise<Response | null> {
   if (m[1] === "conta") {
     if (req.method !== "POST" || m[2]) return no(404, "niente");
     const da = req.headers.get("origin");
-    if (da && da !== u.origin) return no(403, "no");
+    if (da && da !== u.origin && !FUORI.test(da)) return no(403, "no");
     const d = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     const buoni: Numeri = {};
     for (const k of DAL_TELEFONO) {

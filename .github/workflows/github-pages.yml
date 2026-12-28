@@ -1,0 +1,33 @@
+name: Sito su GitHub
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: sito-github
+jobs:
+  sito:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.online.outputs.page_url }}
+    steps:
+      - id: attivo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if U=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url 2>/dev/null); then echo "url=${U%/}/" >> "$GITHUB_OUTPUT"; echo "Attivo: $U"; else echo "GitHub Pages non e' ancora attivo."; fi
+      - if: steps.attivo.outputs.url
+        uses: actions/checkout@v4
+      - if: steps.attivo.outputs.url
+        run: ./prepara-github.sh "${{ steps.attivo.outputs.url }}"
+      - if: steps.attivo.outputs.url
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: online
+        if: steps.attivo.outputs.url
+        uses: actions/deploy-pages@v4
