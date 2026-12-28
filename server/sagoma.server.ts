@@ -10,11 +10,15 @@ type Persona = { hash: string; nome: string };
 type Recap = { anno: number; n: number; meta: string };
 type Telefono = { endpoint: string; tz: string; prove: number; ora?: string };
 type Numeri = Record<string, number>;
+type Motivo = { tipo: "promemoria" | "messaggio"; id: string };
+type Messaggio = { n: number; da: Lato; t: number; c: string };
 type Accesso = { sale: string; hash: string };
 
 const GIORNO = 86_400_000;
 const MAX_FOTO = 366;
 const MAX_BYTE = 120_000;
+const MAX_MESSAGGI = 300;
+const numero = (n: number) => String(n).padStart(9, "0");
 const enc = new TextEncoder();
 /** Impronta del codice usa e getta che attiva il pannello. Il codice non e' qui e da questa non si ricava. */
 const ATTIVAZIONE = "GG0jtc7TNHF8iCAQSCZZIVtGj4rIUHfSHEvBGsWpDm8";
@@ -276,6 +280,25 @@ export class Rooms extends DurableObject<Env> {
     }
     const tel = await s.get<Telefono>("tel");
     if (!tel) return no(404, "non iscritto");
+    if (cosa === "motivo") {
+      const m = (await s.get<Motivo[]>("motivi")) ?? [];
+      if (m.length) await s.delete("motivi");
+      return json({ motivi: m });
+    }
+    if (cosa === "avvisa") {
+      const nuovo = (await req.json()) as Motivo;
+      const m = ((await s.get<Motivo[]>("motivi")) ?? []).filter(
+        (x) => x.tipo !== nuovo.tipo || x.id !== nuovo.id,
+      );
+      await s.put("motivi", [...m, nuovo].slice(-10));
+      const stato = await this.invia(tel);
+      if (stato === 404 || stato === 410) {
+        if (await s.get("contato")) await this.segna({ t: -1 });
+        await s.deleteAlarm();
+        await s.deleteAll();
+      }
+      return json({ ok: stato >= 200 && stato < 300 });
+    }
     const ultima = (await s.get<number>("prova")) ?? 0;
     if (Date.now() - ultima < 20_000) return no(429, "aspetta");
     await s.put("prova", Date.now());
@@ -350,6 +373,22 @@ export class Rooms extends DurableObject<Env> {
     } else if (tel.prove) await s.put("tel", { ...tel, prove: 0 });
   }
 
+  /** Manda un avviso al telefono dell'amico, se ha le notifiche attive. */
+  private async avvisa(lato: Lato, tipo: Motivo["tipo"], id: string) {
+    const tel = await this.ctx.storage.get<string>("t:" + lato);
+    if (!tel) return false;
+    try {
+      const p = this.env.ROOMS.get(this.env.ROOMS.idFromName(tel));
+      const r = await p.fetch("https://do/telefono/avvisa", {
+        method: "POST",
+        body: JSON.stringify({ tipo, id }),
+      });
+      return r.ok && ((await r.json()) as { ok: boolean }).ok;
+    } catch {
+      return false;
+    }
+  }
+
   /* ---- un'amicizia: due persone, a invita e b accetta ---- */
   private async svuota(lato: Lato) {
     const s = this.ctx.storage;
@@ -413,6 +452,7 @@ export class Rooms extends DurableObject<Env> {
         altro: (io === "a" ? b : a)?.nome ?? null,
         recap: (await s.get<Recap>("r:" + altro)) ?? null,
         oggi: (await s.get<string>("o:" + altro)) ?? null,
+        chat: (await s.get<number>("u:" + altro)) ?? 0,
         mio: (await s.get<Recap>("r:" + io))?.anno ?? null,
       });
     }
@@ -425,6 +465,53 @@ export class Rooms extends DurableObject<Env> {
       if (d.dato === null) await s.delete("o:" + io);
       else await s.put("o:" + io, d.dato);
       return json({ ok: true });
+    }
+
+    const id = req.headers.get("x-id") ?? "";
+    if (azione === "telefono") {
+      const d = (await req.json().catch(() => null)) as { endpoint?: unknown } | null;
+      if (!d || (d.endpoint !== null && !servizioValido(d.endpoint))) return no(400, "dati");
+      if (d.endpoint === null) await s.delete("t:" + io);
+      else await s.put("t:" + io, "p:" + (await sha(d.endpoint as string)));
+      return json({ ok: true });
+    }
+    if (azione === "spinta") {
+      const ultima = (await s.get<number>("sp:" + io)) ?? 0;
+      if (Date.now() - ultima < 3 * 3_600_000) return no(429, "aspetta");
+      await s.put("sp:" + io, Date.now());
+      const arrivata = await this.avvisa(altro, "promemoria", id);
+      if (!arrivata) await s.delete("sp:" + io);
+      return json({ arrivata });
+    }
+    if (azione === "chat") {
+      if (req.method === "GET") {
+        const dopo = Number(x || 0);
+        if (!Number.isInteger(dopo) || dopo < 0) return no(400, "dati");
+        const l = await s.list<Messaggio>({ prefix: "m:", start: "m:" + numero(dopo + 1) });
+        return json({ lista: [...l.values()] });
+      }
+      const d = (await req.json().catch(() => null)) as { dato?: unknown } | null;
+      if (!d || !testo(d.dato, 6000)) return no(400, "dati");
+      const m = Math.floor(Date.now() / 60_000);
+      if (m !== this.minuto) {
+        this.minuto = m;
+        this.recenti.clear();
+      }
+      const quanti = (this.recenti.get(io) ?? 0) + 1;
+      this.recenti.set(io, quanti);
+      if (quanti > 30) return no(429, "aspetta");
+      const n = ((await s.get<number>("cn")) ?? 0) + 1;
+      await s.put("cn", n);
+      await s.put("m:" + numero(n), { n, da: io, t: Date.now(), c: d.dato });
+      await s.put("u:" + io, n);
+      if (n > MAX_MESSAGGI) await s.delete("m:" + numero(n - MAX_MESSAGGI));
+      // Un avviso ogni 20 secondi basta: il telefono poi li mostra tutti insieme.
+      const ultimo = (await s.get<number>("av:" + io)) ?? 0;
+      if (Date.now() - ultimo > 20_000) {
+        await s.put("av:" + io, Date.now());
+        await this.avvisa(altro, "messaggio", id);
+      }
+      return json({ n });
     }
 
     const i = Number(y);
@@ -514,7 +601,7 @@ export async function api(req: Request, env: Env): Promise<Response | null> {
       return json({ chiave: pub });
     }
     const cosa = m[2] ?? "";
-    if (req.method !== "POST" || !["metti", "togli", "prova"].includes(cosa)) return no(404, "niente");
+    if (req.method !== "POST" || !["metti", "togli", "prova", "motivo"].includes(cosa)) return no(404, "niente");
     const d = (await req.json().catch(() => null)) as {
       endpoint?: unknown;
       tz?: unknown;
@@ -542,14 +629,21 @@ export async function api(req: Request, env: Env): Promise<Response | null> {
     inizio: "POST",
     fine: "POST",
     oggi: "POST",
+    telefono: "POST",
+    spinta: "POST",
     invito: "GET",
     stato: "GET",
   };
-  const ok = azione === "foto" ? /^(GET|PUT)$/.test(req.method) : metodo[azione] === req.method;
+  const ok =
+    azione === "foto"
+      ? /^(GET|PUT)$/.test(req.method)
+      : azione === "chat"
+        ? /^(GET|POST)$/.test(req.method)
+        : metodo[azione] === req.method;
   if (!/^[\w-]{22}$/.test(id) || !ok) return no(404, "niente");
   return chiama("a:" + id, ["amici", azione, x, y].map(encodeURIComponent).join("/"), {
     method: req.method,
-    headers: { authorization: req.headers.get("authorization") ?? "" },
+    headers: { authorization: req.headers.get("authorization") ?? "", "x-id": id },
     body: req.method === "GET" ? undefined : await req.arrayBuffer(),
   });
 }
