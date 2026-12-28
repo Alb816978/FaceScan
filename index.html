@@ -69,7 +69,7 @@ function view(s){state=s;const l=shots(),last=l[l.length-1],done=last?.date==day
  $("lastimg").hidden=!(s=="idle"&&last);if(last&&s=="idle")$("lastimg").src=url(last);$("open").textContent=done?"Rifai la foto di oggi":"Scatta la foto di oggi";
  $("line").classList.toggle("mir",s=="live"&&facing=="user");$("num").textContent="";tip("");
  if(s=="idle"){$("ttl").textContent=!last?"Scatta la prima foto":done?"Foto di oggi fatta":"Manca la foto di oggi";$("txt").textContent=done?"Torna domani. Se la rifai, sostituisce quella di oggi.":"Metti il viso dentro la sagoma: quando sei centrato e nella posa giusta, scatta da solo."}
- if(s=="live"){$("ttl").textContent="Entra nella sagoma";$("snap").textContent="Scatta tra 5 secondi";$("txt").textContent=last?"Segui le indicazioni in basso: la posa deve essere uguale alla prima foto.":"Guarda dritto, con gli occhi sugli occhi della sagoma. Questa posa varrà per tutte le foto."}
+ if(s=="live"){$("stage").scrollIntoView({block:"start"});$("ttl").textContent="Entra nella sagoma";$("snap").textContent="Scatta tra 5 secondi";$("txt").textContent=last?"Segui le indicazioni in basso: la posa deve essere uguale alla prima foto.":"Guarda dritto, con gli occhi sugli occhi della sagoma. Questa posa varrà per tutte le foto."}
  if(s=="review"){$("ttl").textContent="Foto centrata";$("txt").textContent="Posa giusta e occhi al loro posto. Se ti piace, salva."}
  guide();compare();years()}
 /* scanner */
