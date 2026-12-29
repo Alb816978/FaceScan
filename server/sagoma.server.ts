@@ -32,6 +32,8 @@ const DAL_TELEFONO = [
   ...["o", "z", "re", "x", "w", "vs", "cs"],
   // inviti creati e aperti, recap mandati, promemoria, messaggi
   ...["i", "ai", "rm", "ps", "mc", "st"],
+  // titoli raggiunti invitando 1, 2, 5, 10 amici
+  ...["l1", "l2", "l5", "l10"],
   ...Array.from({ length: 11 }, (_, i) => "m" + (i + 2)),
 ];
 const oggiRoma = (t = Date.now()) =>

@@ -15,6 +15,7 @@ button,input,select{font:inherit;min-height:48px;border-radius:8px;border:1.5px 
 <div class="due"><section><h2>Giorni della settimana</h2><p class="m">Foto in media, negli ultimi 90 giorni.</p><ul class="righe" id="sem"></ul></section><section><h2>Durata scelta</h2><p class="m">Quanto dura il periodo che scelgono.</p><ul class="righe" id="dur"></ul></section></div>
 <div class="due"><section><h2>Dispositivi</h2><ul class="righe" id="tipi"></ul></section><section><h2>Fotocamera</h2><ul class="righe" id="foto"></ul></section></div>
 <div class="due"><section><h2>Amici e chat</h2><ul class="righe" id="amici"></ul></section><section><h2>Premi, recap e copie</h2><ul class="righe" id="altro"></ul></section></div>
+<h2>Titoli raggiunti</h2><ul class="righe" id="tito"></ul>
 <h2>In totale</h2><div class="g" id="tot"></div><h2>Record</h2><div class="g" id="rec"></div>
 <label class="c"><input type="checkbox" id="io"> Non contare questo dispositivo</label><p class="m" style="margin-top:14px" id="note"></p></section></main>
 <script>{
@@ -39,6 +40,7 @@ function mostra(d){D=d;solo("dati");msg();const g=d.giorni,T=d.tot,o=g[g.length-
  const tt=(T.ti||0)+(T.ta||0)+(T.tc||0);righe("tipi",[["iPhone e iPad",T.ti,tt],["Android",T.ta,tt],["Computer",T.tc,tt],["Hanno installato l'app",T.app,tt],["Hanno un profilo",T.pf,tt],["Notifiche attive ora",T.t,tt]]);
  righe("foto",[["Fotocamera aperta",T.o],["Fotocamera bloccata o assente",T.z,T.o],["Foto scattate",T.f],["Foto rifatte lo stesso giorno",T.re],["Foto eliminate",T.x]]);
  righe("amici",[["Inviti creati",T.i],["Inviti aperti",T.ai],["Amici collegati",T.a],["Messaggi in chat",T.mc],["Promemoria mandati",T.ps],["Recap mandati agli amici",T.rm]]);
+ righe("tito",[["FaceDay Silver (1 amico)",T.l1,T.n],["FaceDay Gold (2)",T.l2,T.n],["FaceDay Platinum (5)",T.l5,T.n],["FaceDay Osmium (10)",T.l10,T.n]]);
  righe("altro",[["Premi aperti",T.r],["Recap guardati",T.w],["Video del recap creati",T.vs],["Giorni pubblicati nelle storie",T.st],["Copie salvate",T.cs]]);
  $("tot").replaceChildren(...["v","n","f","s"].map(k=>casella(k=="n"?"Dispositivi":K[k],num(T[k]))),casella("Foto per dispositivo",T.n?(Math.round((T.f||0)/T.n*10)/10).toLocaleString("it-IT"):"–"),casella("Visite per dispositivo",T.n?(Math.round((T.v||0)/T.n*10)/10).toLocaleString("it-IT"):"–"));
  $("rec").replaceChildren(...[["f","Più foto in un giorno"],["v","Più visite in un giorno"],["p","Più dispositivi in un giorno"]].map(([k,n])=>casella(n,num(d.record[k]?.n),d.record[k]?nice(d.record[k].g):"–")),casella("Giorni con almeno una foto",num(d.conFoto),"su "+num(d.quanti)));
