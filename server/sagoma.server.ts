@@ -12,6 +12,8 @@ type Telefono = { endpoint: string; tz: string; prove: number; ora?: string };
 type Numeri = Record<string, number>;
 type Motivo = { tipo: "promemoria" | "messaggio"; id: string };
 type Messaggio = { n: number; da: Lato; t: number; c: string };
+/** Codice creatore: quali titoli apre, quante persone possono usarlo (0 = senza limite), chi l'ha gia' usato (impronte). */
+type Codice = { piani: number[]; max: number; n: number; chi: string[]; t: number };
 type Accesso = { sale: string; hash: string };
 
 const GIORNO = 86_400_000;
@@ -36,6 +38,9 @@ const DAL_TELEFONO = [
   ...["l1", "l2", "l5", "l10"],
   ...Array.from({ length: 11 }, (_, i) => "m" + (i + 2)),
 ];
+const PIANI = [1, 2, 5, 10];
+/** 3 numeri e poi 7 lettere. */
+const CODICE = /^\d{3}[A-Z]{7}$/;
 const oggiRoma = (t = Date.now()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(t);
 const giornoPrima = (g: string, n: number) =>
@@ -117,6 +122,7 @@ export class Rooms extends DurableObject<Env> {
     if (tipo === "telefono") return this.telefono(req, resto[0]);
     if (tipo === "amici") return this.amici(req, resto);
     if (tipo === "conta") return this.conta(req);
+    if (tipo === "codice") return this.usaCodice(req);
     if (tipo === "admin") return this.admin(req, resto[0]);
     return no(404, "niente");
   }
@@ -154,6 +160,72 @@ export class Rooms extends DurableObject<Env> {
     await s.put("g:" + g, riga);
     await s.put("tot", tot);
     return json({ ok: true });
+  }
+
+  /* ---- codici creatore: li crea il pannello, chi li scrive nel Profilo apre quei titoli ---- */
+  private async usaCodice(req: Request) {
+    const m = Math.floor(Date.now() / 60_000);
+    if (m !== this.minuto) {
+      this.minuto = m;
+      this.recenti.clear();
+    }
+    const ip = "c" + (req.headers.get("x-ip") ?? "?");
+    const prove = (this.recenti.get(ip) ?? 0) + 1;
+    this.recenti.set(ip, prove);
+    if (prove > 8) return no(429, "aspetta");
+    const d = (await req.json()) as { codice: string; chi: string };
+    // Impronta prima di leggere: da qui in poi due richieste insieme non si sovrappongono.
+    const chi = await sha(d.chi);
+    const s = this.ctx.storage;
+    const c = await s.get<Codice>("c:" + d.codice);
+    if (!c) return no(404, "codice");
+    if (!c.chi.includes(chi)) {
+      if (c.max && c.n >= c.max) return no(409, "usato");
+      c.n++;
+      if (c.max) c.chi.push(chi);
+      await s.put("c:" + d.codice, c);
+    }
+    return json({ piani: c.piani });
+  }
+
+  private async codici(req: Request, cosa: string) {
+    const s = this.ctx.storage;
+    let nuovo = "";
+    if (cosa !== "codici") {
+      const d = (await req.json().catch(() => null)) as {
+        codice?: unknown;
+        piani?: unknown;
+        max?: unknown;
+      } | null;
+      if (!d) return no(400, "dati");
+      if (cosa === "togli") {
+        if (typeof d.codice !== "string" || !CODICE.test(d.codice)) return no(400, "dati");
+        await s.delete("c:" + d.codice);
+      } else {
+        const piani = PIANI.filter((p) => Array.isArray(d.piani) && d.piani.includes(p));
+        const max = Number(d.max);
+        if (!piani.length || !Number.isInteger(max) || max < 0 || max > 1000) return no(400, "dati");
+        let codice = d.codice;
+        if (!codice) {
+          // Il resto della divisione sbilancia di pochissimo: qui non conta.
+          const r = crypto.getRandomValues(new Uint32Array(8));
+          codice = String(r[0] % 1000).padStart(3, "0");
+          for (let i = 1; i < 8; i++) codice += "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[r[i] % 26];
+        }
+        if (typeof codice !== "string" || !CODICE.test(codice)) return no(400, "formato");
+        if (await s.get("c:" + codice)) return no(409, "esiste");
+        if ((await s.list({ prefix: "c:" })).size >= 500) return no(409, "troppi");
+        await s.put("c:" + codice, { piani, max, n: 0, chi: [], t: Date.now() } satisfies Codice);
+        nuovo = codice;
+      }
+    }
+    const l = (await s.list<Codice>({ prefix: "c:" })) as Map<string, Codice>;
+    return json({
+      nuovo,
+      codici: [...l]
+        .map(([k, { piani, max, n, t }]) => ({ codice: k.slice(2), piani, max, n, t }))
+        .sort((a, b) => b.t - a.t),
+    });
   }
 
   private async segna(d: Numeri) {
@@ -241,6 +313,7 @@ export class Rooms extends DurableObject<Env> {
       );
       return r;
     }
+    if (cosa === "codici" || cosa === "crea" || cosa === "togli") return this.codici(req, cosa);
     if (cosa !== "numeri") return no(404, "niente");
     const righe = (await s.list<Numeri>({ prefix: "g:" })) as Map<string, Numeri>;
     const oggi = oggiRoma();
@@ -596,7 +669,7 @@ const FUORI = /^https:\/\/(alb816978|faceday)\.github\.io$/;
 export async function api(req: Request, env: Env): Promise<Response | null> {
   const da = req.headers.get("origin") ?? "";
   const u = new URL(req.url);
-  if (!FUORI.test(da) || !/^\/api\/(notifiche|amici|conta)(\/|$)/.test(u.pathname))
+  if (!FUORI.test(da) || !/^\/api\/(notifiche|amici|conta|codice)(\/|$)/.test(u.pathname))
     return rispondi(req, env);
   const permessi = {
     "access-control-allow-origin": da,
@@ -615,7 +688,7 @@ export async function api(req: Request, env: Env): Promise<Response | null> {
 
 async function rispondi(req: Request, env: Env): Promise<Response | null> {
   const u = new URL(req.url);
-  const m = /^\/api\/(notifiche|amici|conta|admin)(?:\/(.*))?$/.exec(u.pathname);
+  const m = /^\/api\/(notifiche|amici|conta|codice|admin)(?:\/(.*))?$/.exec(u.pathname);
   if (!m) return null;
   if (!env.ROOMS) return no(503, "non pronto");
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTE + 1000) return no(413, "grande");
@@ -643,9 +716,23 @@ async function rispondi(req: Request, env: Env): Promise<Response | null> {
     });
   }
 
+  if (m[1] === "codice") {
+    if (req.method !== "POST" || m[2]) return no(404, "niente");
+    const da = req.headers.get("origin");
+    if (da && da !== u.origin && !FUORI.test(da)) return no(403, "no");
+    const d = (await req.json().catch(() => null)) as { codice?: unknown; chi?: unknown } | null;
+    if (!d || typeof d.codice !== "string" || !CODICE.test(d.codice)) return no(400, "formato");
+    if (!testo(d.chi, 64) || d.chi.length < 20) return no(400, "dati");
+    return chiama("conta", "codice", {
+      method: "POST",
+      headers: { "x-ip": req.headers.get("cf-connecting-ip") ?? "?" },
+      body: JSON.stringify({ codice: d.codice, chi: d.chi }),
+    });
+  }
+
   if (m[1] === "admin") {
     const cosa = m[2] ?? "";
-    const ok = cosa === "numeri" ? "GET" : /^(attiva|entra|esci)$/.test(cosa) ? "POST" : "";
+    const ok = /^(numeri|codici)$/.test(cosa) ? "GET" : /^(attiva|entra|esci|crea|togli)$/.test(cosa) ? "POST" : "";
     if (req.method !== ok) return no(404, "niente");
     const da = req.headers.get("origin");
     if (ok === "POST" && da !== u.origin) return no(403, "no");
