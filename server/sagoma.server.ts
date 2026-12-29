@@ -31,7 +31,7 @@ const DAL_TELEFONO = [
   // fotocamera aperta o bloccata, foto rifatte o eliminate, recap visti, video e copie salvati
   ...["o", "z", "re", "x", "w", "vs", "cs"],
   // inviti creati e aperti, recap mandati, promemoria, messaggi
-  ...["i", "ai", "rm", "ps", "mc"],
+  ...["i", "ai", "rm", "ps", "mc", "st"],
   ...Array.from({ length: 11 }, (_, i) => "m" + (i + 2)),
 ];
 const oggiRoma = (t = Date.now()) =>
