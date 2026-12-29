@@ -12,8 +12,12 @@ type Telefono = { endpoint: string; tz: string; prove: number; ora?: string };
 type Numeri = Record<string, number>;
 type Motivo = { tipo: "promemoria" | "messaggio"; id: string };
 type Messaggio = { n: number; da: Lato; t: number; c: string };
-/** Codice creatore: quali titoli apre, quante persone possono usarlo (0 = senza limite), chi l'ha gia' usato (impronte). */
-type Codice = { piani: number[]; max: number; n: number; chi: string[]; t: number };
+/**
+ * Codice creatore: quali titoli apre, quante persone possono usarlo, per quanti giorni restano
+ * aperti (dur) e fino a quando si puo' usare (scade). 0 = senza limite. Chi l'ha gia' usato sta
+ * a parte, in "k:<codice>:<impronta>", con il momento del primo uso.
+ */
+type Codice = { piani: number[]; max: number; n: number; t: number; dur?: number; scade?: number; chi?: string[] };
 type Accesso = { sale: string; hash: string };
 
 const GIORNO = 86_400_000;
@@ -179,13 +183,20 @@ export class Rooms extends DurableObject<Env> {
     const s = this.ctx.storage;
     const c = await s.get<Codice>("c:" + d.codice);
     if (!c) return no(404, "codice");
-    if (!c.chi.includes(chi)) {
+    const segno = `k:${d.codice}:${chi}`;
+    let da = c.chi?.includes(chi) ? c.t : await s.get<number>(segno);
+    if (!da) {
+      if (c.scade && Date.now() > c.scade) return no(410, "scaduto");
       if (c.max && c.n >= c.max) return no(409, "usato");
+      da = Date.now();
       c.n++;
-      if (c.max) c.chi.push(chi);
       await s.put("c:" + d.codice, c);
+      await s.put(segno, da);
     }
-    return json({ piani: c.piani });
+    // Riscriverlo non allunga il tempo: conta dal primo uso.
+    const fino = c.dur ? da + c.dur * GIORNO : 0;
+    if (fino && Date.now() > fino) return no(410, "finito");
+    return json({ piani: c.piani, fino });
   }
 
   private async codici(req: Request, cosa: string) {
@@ -196,14 +207,25 @@ export class Rooms extends DurableObject<Env> {
         codice?: unknown;
         piani?: unknown;
         max?: unknown;
+        dur?: unknown;
+        valido?: unknown;
       } | null;
       if (!d) return no(400, "dati");
       if (cosa === "togli") {
         if (typeof d.codice !== "string" || !CODICE.test(d.codice)) return no(400, "dati");
         await s.delete("c:" + d.codice);
+        for (;;) {
+          const k = [...(await s.list({ prefix: `k:${d.codice}:`, limit: 100 })).keys()];
+          if (!k.length) break;
+          await s.delete(k);
+        }
       } else {
         const piani = PIANI.filter((p) => Array.isArray(d.piani) && d.piani.includes(p));
         const max = Number(d.max);
+        const dur = Number(d.dur ?? 0);
+        const valido = Number(d.valido ?? 0);
+        const giorniOk = (n: number) => Number.isInteger(n) && n >= 0 && n <= 3650;
+        if (!giorniOk(dur) || !giorniOk(valido)) return no(400, "giorni");
         if (!piani.length || !Number.isInteger(max) || max < 0 || max > 1000) return no(400, "dati");
         let codice = d.codice;
         if (!codice) {
@@ -215,7 +237,14 @@ export class Rooms extends DurableObject<Env> {
         if (typeof codice !== "string" || !CODICE.test(codice)) return no(400, "formato");
         if (await s.get("c:" + codice)) return no(409, "esiste");
         if ((await s.list({ prefix: "c:" })).size >= 500) return no(409, "troppi");
-        await s.put("c:" + codice, { piani, max, n: 0, chi: [], t: Date.now() } satisfies Codice);
+        await s.put("c:" + codice, {
+          piani,
+          max,
+          n: 0,
+          t: Date.now(),
+          dur,
+          scade: valido ? Date.now() + valido * GIORNO : 0,
+        } satisfies Codice);
         nuovo = codice;
       }
     }
@@ -223,7 +252,7 @@ export class Rooms extends DurableObject<Env> {
     return json({
       nuovo,
       codici: [...l]
-        .map(([k, { piani, max, n, t }]) => ({ codice: k.slice(2), piani, max, n, t }))
+        .map(([k, { piani, max, n, t, dur = 0, scade = 0 }]) => ({ codice: k.slice(2), piani, max, n, t, dur, scade }))
         .sort((a, b) => b.t - a.t),
     });
   }
