@@ -6,11 +6,13 @@ import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 
 type Env = { ROOMS: DurableObjectNamespace };
 type Lato = "a" | "b";
+/** Nome utente: impronta del segreto di chi lo ha e chiave pubblica per scrivergli una richiesta. */
+type Utente = { hash: string; pub: string };
 type Persona = { hash: string; nome: string };
 type Recap = { anno: number; n: number; meta: string };
 type Telefono = { endpoint: string; tz: string; prove: number; ora?: string };
 type Numeri = Record<string, number>;
-type Motivo = { tipo: "promemoria" | "messaggio"; id: string };
+type Motivo = { tipo: "promemoria" | "messaggio" | "richiesta"; id: string };
 type Messaggio = { n: number; da: Lato; t: number; c: string };
 /**
  * Codice creatore: quali titoli apre, quante persone possono usarlo, per quanti giorni restano
@@ -43,6 +45,9 @@ const DAL_TELEFONO = [
   ...Array.from({ length: 11 }, (_, i) => "m" + (i + 2)),
 ];
 const PIANI = [1, 2, 5, 10];
+const UTENTE = /^[a-z0-9._]{3,20}$/;
+const RISERVATI = /^(admin|faceday|creatore|creator|support|assistenza|staff)/;
+const MAX_RICHIESTE = 30;
 /** 3 numeri e poi 7 lettere. */
 const CODICE = /^\d{3}[A-Z]{7}$/;
 const oggiRoma = (t = Date.now()) =>
@@ -125,6 +130,7 @@ export class Rooms extends DurableObject<Env> {
     if (tipo === "vapid") return json(await this.vapid());
     if (tipo === "telefono") return this.telefono(req, resto[0]);
     if (tipo === "amici") return this.amici(req, resto);
+    if (tipo === "utenti") return this.utenti(req, resto[0]);
     if (tipo === "conta") return this.conta(req);
     if (tipo === "codice") return this.usaCodice(req);
     if (tipo === "admin") return this.admin(req, resto[0]);
@@ -167,16 +173,20 @@ export class Rooms extends DurableObject<Env> {
   }
 
   /* ---- codici creatore: li crea il pannello, chi li scrive nel Profilo apre quei titoli ---- */
-  private async usaCodice(req: Request) {
+  /** Quante volte in questo minuto; solo in memoria. */
+  private volte(chi: string) {
     const m = Math.floor(Date.now() / 60_000);
     if (m !== this.minuto) {
       this.minuto = m;
       this.recenti.clear();
     }
-    const ip = "c" + (req.headers.get("x-ip") ?? "?");
-    const prove = (this.recenti.get(ip) ?? 0) + 1;
-    this.recenti.set(ip, prove);
-    if (prove > 8) return no(429, "aspetta");
+    const n = (this.recenti.get(chi) ?? 0) + 1;
+    this.recenti.set(chi, n);
+    return n;
+  }
+
+  private async usaCodice(req: Request) {
+    if (this.volte("c" + (req.headers.get("x-ip") ?? "?")) > 8) return no(429, "aspetta");
     const d = (await req.json()) as { codice: string; chi: string };
     // Impronta prima di leggere: da qui in poi due richieste insieme non si sovrappongono.
     const chi = await sha(d.chi);
@@ -503,6 +513,66 @@ export class Rooms extends DurableObject<Env> {
     } else if (tel.prove) await s.put("tel", { ...tel, prove: 0 });
   }
 
+  /* ---- un nome utente: lo sceglie chi vuole farsi trovare. Le richieste arrivano cifrate per lui ---- */
+  private async utenti(req: Request, azione: string) {
+    const s = this.ctx.storage;
+    const d = (req.method === "POST" ? await req.json().catch(() => null) : {}) as Record<
+      string,
+      unknown
+    > | null;
+    if (!d) return no(400, "dati");
+    const ip = req.headers.get("x-ip") ?? "?";
+    const h = await sha((req.headers.get("authorization") ?? "").replace(/^Bearer /, ""));
+    const u = await s.get<Utente>("u");
+    // Un nome non usato per sei mesi torna libero.
+    const vivo = () => s.setAlarm(Date.now() + 180 * GIORNO);
+
+    if (azione === "prendi") {
+      if (this.volte("p" + ip) > 10) return no(429, "aspetta");
+      if (!testo(d.pub, 90) || !/^[\w-]{87}$/.test(d.pub)) return no(400, "dati");
+      if (u && u.hash !== h) return no(409, "preso");
+      await s.put("u", { hash: h, pub: d.pub } satisfies Utente);
+      await vivo();
+      return json({ ok: true });
+    }
+    if (!u) return no(404, "nessuno");
+    if (azione === "cerca")
+      return this.volte("s" + ip) > 20 ? no(429, "aspetta") : json({ pub: u.pub });
+    if (azione === "richiesta") {
+      if (this.volte("r" + ip) > 5) return no(429, "aspetta");
+      if (!testo(d.eph, 90) || !/^[\w-]{87}$/.test(d.eph) || !testo(d.dato, 60_000))
+        return no(400, "dati");
+      if ((await s.list({ prefix: "q:" })).size >= MAX_RICHIESTE) return no(409, "pieno");
+      const n = ((await s.get<number>("qn")) ?? 0) + 1;
+      await s.put("qn", n);
+      await s.put("q:" + numero(n), { n, eph: d.eph, dato: d.dato, t: Date.now() });
+      if (this.volte("avviso") <= 3) await this.avvisa("a", "richiesta", "");
+      return json({ ok: true });
+    }
+    if (h !== u.hash) return no(403, "no");
+    if (azione === "richieste") {
+      await vivo();
+      return json({ lista: [...(await s.list({ prefix: "q:" })).values()] });
+    }
+    if (azione === "togli") {
+      if (!Number.isInteger(d.n)) return no(400, "dati");
+      await s.delete("q:" + numero(d.n as number));
+      return json({ ok: true });
+    }
+    if (azione === "telefono") {
+      if (d.endpoint !== null && !servizioValido(d.endpoint)) return no(400, "dati");
+      if (d.endpoint === null) await s.delete("t:a");
+      else await s.put("t:a", "p:" + (await sha(d.endpoint as string)));
+      return json({ ok: true });
+    }
+    if (azione === "lascia") {
+      await s.deleteAlarm();
+      await s.deleteAll();
+      return json({ ok: true });
+    }
+    return no(404, "niente");
+  }
+
   /** Manda un avviso al telefono dell'amico, se ha le notifiche attive. */
   private async avvisa(lato: Lato, tipo: Motivo["tipo"], id: string) {
     const tel = await this.ctx.storage.get<string>("t:" + lato);
@@ -532,6 +602,7 @@ export class Rooms extends DurableObject<Env> {
 
   private async scadenza() {
     const s = this.ctx.storage;
+    if (await s.get("u")) return s.deleteAll(); // nome utente abbandonato
     if (!(await s.get("b"))) return s.deleteAll(); // invito mai accettato
     await this.svuota("a"); // recap vecchi
     await this.svuota("b");
@@ -543,13 +614,22 @@ export class Rooms extends DurableObject<Env> {
     const b = await s.get<Persona>("b");
 
     if (azione === "crea" || azione === "accetta") {
-      const d = (await req.json().catch(() => null)) as { token?: unknown; nome?: unknown } | null;
+      const d = (await req.json().catch(() => null)) as {
+        token?: unknown;
+        nome?: unknown;
+        profilo?: unknown;
+      } | null;
       if (!d || !testo(d.token, 64) || d.token.length < 20 || !testo(d.nome, 400))
         return no(400, "dati");
       const p = { hash: await sha(d.token), nome: d.nome };
       if (azione === "crea") {
         if (a) return no(409, "esiste");
         await s.put("a", p);
+        // Il profilo, cifrato, serve a mostrare la foto a chi apre l'invito.
+        if (testo(d.profilo, 60_000)) {
+          await s.put("pr:a", d.profilo);
+          await s.put("pv:a", Date.now());
+        }
         await s.setAlarm(Date.now() + 30 * GIORNO);
         return json({ ok: true });
       }
@@ -565,7 +645,10 @@ export class Rooms extends DurableObject<Env> {
     }
 
     if (!a) return no(404, "scaduto");
-    if (azione === "invito") return b ? no(409, "usato") : json({ nome: a.nome });
+    if (azione === "invito") 
+      return b
+        ? no(409, "usato")
+        : json({ nome: a.nome, profilo: (await s.get<string>("pr:a")) ?? null });
 
     const h = await sha((req.headers.get("authorization") ?? "").replace(/^Bearer /, ""));
     const io: Lato | null = h === a.hash ? "a" : b && h === b.hash ? "b" : null;
@@ -698,7 +781,7 @@ const FUORI = /^https:\/\/(alb816978|faceday)\.github\.io$/;
 export async function api(req: Request, env: Env): Promise<Response | null> {
   const da = req.headers.get("origin") ?? "";
   const u = new URL(req.url);
-  if (!FUORI.test(da) || !/^\/api\/(notifiche|amici|conta|codice)(\/|$)/.test(u.pathname))
+  if (!FUORI.test(da) || !/^\/api\/(notifiche|amici|utenti|conta|codice)(\/|$)/.test(u.pathname))
     return rispondi(req, env);
   const permessi = {
     "access-control-allow-origin": da,
@@ -717,7 +800,7 @@ export async function api(req: Request, env: Env): Promise<Response | null> {
 
 async function rispondi(req: Request, env: Env): Promise<Response | null> {
   const u = new URL(req.url);
-  const m = /^\/api\/(notifiche|amici|conta|codice|admin)(?:\/(.*))?$/.exec(u.pathname);
+  const m = /^\/api\/(notifiche|amici|utenti|conta|codice|admin)(?:\/(.*))?$/.exec(u.pathname);
   if (!m) return null;
   if (!env.ROOMS) return no(503, "non pronto");
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTE + 1000) return no(413, "grande");
@@ -768,6 +851,28 @@ async function rispondi(req: Request, env: Env): Promise<Response | null> {
     return chiama("conta", "admin/" + cosa, {
       method: ok,
       headers: { cookie: req.headers.get("cookie") ?? "" },
+      body: ok === "POST" ? await req.arrayBuffer() : undefined,
+    });
+  }
+
+  if (m[1] === "utenti") {
+    const [nome, azione = "", altro] = (m[2] ?? "").split("/");
+    const ok = /^(cerca|richieste)$/.test(azione)
+      ? "GET"
+      : /^(prendi|richiesta|togli|telefono|lascia)$/.test(azione)
+        ? "POST"
+        : "";
+    if (req.method !== ok || altro !== undefined) return no(404, "niente");
+    if (!UTENTE.test(nome)) return no(400, "nome");
+    if (azione === "prendi" && RISERVATI.test(nome)) return no(409, "preso");
+    const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+    if (!/^(cerca|richiesta)$/.test(azione) && token.length < 20) return no(403, "no");
+    return chiama("n:" + nome, "utenti/" + azione, {
+      method: ok,
+      headers: {
+        authorization: req.headers.get("authorization") ?? "",
+        "x-ip": req.headers.get("cf-connecting-ip") ?? "?",
+      },
       body: ok === "POST" ? await req.arrayBuffer() : undefined,
     });
   }
